@@ -82,13 +82,31 @@ install(TARGETS ${PROJECT_NAME}
     RUNTIME DESTINATION bin
 )
 
-# Install desktop file and assets
+# Install desktop file
 install(FILES archer.desktop
     DESTINATION share/applications
 )
 
+# Install license
+install(FILES LICENSE
+    DESTINATION share/licenses/alg-welcome
+)
+
+# Install assets
 install(FILES assets/archer.png
     DESTINATION share/pixmaps
+)
+install(FILES assets/discord.svg
+    DESTINATION share/archer/assets
+)
+install(FILES assets/github.svg
+    DESTINATION share/archer/assets
+)
+install(FILES assets/switch_on.svg
+    DESTINATION share/archer/assets
+)
+install(FILES assets/switch_off.svg
+    DESTINATION share/archer/assets
 )
 
 # Copy stylesheet to build directory
