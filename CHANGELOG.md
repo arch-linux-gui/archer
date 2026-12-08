@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+
+- The in-repo `PKGBUILD` and `release.yml`'s `package` job. ALG builds archer from
+  `alg-pkgbuild/apps/archer/PKGBUILD` (via `build-packages.sh`, into `[alg-repo]`), and nothing
+  used the package the job attached to GitHub Releases; keeping a second PKGBUILD in step only
+  let the two drift. Releases still ship the binary tarball.
+
 ### Added
 
 - `archer-helper` (`src/helper`, plain C++20, installed to `$LIBEXECDIR/archer-helper`,

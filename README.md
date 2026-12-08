@@ -40,17 +40,13 @@ the icon to `share/pixmaps/archer.png` and the autostart entry to `/etc/xdg/auto
 to the install prefix (`/usr/local` by default). The stylesheet, icons and theme previews are
 compiled into the binary as Qt resources.
 
-### Packaging (PKGBUILD)
+### Packaging
 
-A `PKGBUILD` is provided for a proper pacman-managed install instead of `cmake --install`:
-
-```bash
-makepkg -si
-```
-
-Its `depends` are audited from every external binary the app actually shells out to; desktop-
-environment-specific tools (theme switching, display settings, terminal emulators) are
-`optdepends` rather than `depends`, since a given ALG edition only needs its own DE's tools.
+archer is packaged for ALG from the `PKGBUILD` in
+[alg-pkgbuild](https://github.com/arch-linux-gui/alg-pkgbuild) (`apps/archer`), which builds
+from the `v$VERSION` tag that CI creates when `VERSION` changes on `main`, and is published in
+`[alg-repo]`. Install it with `pacman -S archer` on ALG. Packagers elsewhere should pass
+`-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBEXECDIR=lib/archer` (see below).
 
 ## Testing
 
@@ -103,9 +99,10 @@ polkit for. It accepts three verbs and nothing else:
 
 Every value is checked against an allow-list, programs are run by absolute path with a minimal
 environment, and the pacman verbs refuse to start while `/var/lib/pacman/db.lck` exists. The
-polkit action is `org.arkalinuxgui.archer.run-helper` (`auth_admin_keep`), installed to
+polkit action is `org.arkalinuxgui.archer.run-helper` (`auth_admin_keep` in the active session,
+`auth_admin` otherwise), installed to
 `/usr/share/polkit-1/actions/org.arkalinuxgui.archer.policy`; its `exec.path` is generated from
-`CMAKE_INSTALL_LIBEXECDIR` (the PKGBUILD passes `lib/archer`).
+`CMAKE_INSTALL_LIBEXECDIR` (ALG's PKGBUILD passes `lib/archer`).
 
 ## License
 

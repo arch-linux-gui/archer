@@ -38,8 +38,8 @@ find_package(Qt6 REQUIRED COMPONENTS Core Widgets Gui Concurrent)
 
 include(GNUInstallDirs)
 
-# The privileged helper. Packagers set CMAKE_INSTALL_LIBEXECDIR (the PKGBUILD uses lib/archer, so
-# it lands at /usr/lib/archer/archer-helper). The GUI runs `pkexec <this path>`, and the polkit
+# The privileged helper. Packagers set CMAKE_INSTALL_LIBEXECDIR (ALG's PKGBUILD, in alg-pkgbuild,
+# uses lib/archer, so it lands at /usr/lib/archer/archer-helper). The GUI runs `pkexec <this path>`, and the polkit
 # policy's exec.path must name the same file, so both are generated from this one variable.
 set(ARCHER_HELPER_PATH "${CMAKE_INSTALL_FULL_LIBEXECDIR}/archer-helper")
 add_subdirectory(src/helper)

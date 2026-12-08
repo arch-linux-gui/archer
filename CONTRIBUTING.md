@@ -48,8 +48,7 @@ archer/
 │   └── previews/                 # Theme page screenshots (see below)
 ├── scripts/                      # VERSION bump pre-commit hook and its installer
 ├── styles.qss                    # Qt stylesheet template, compiled in as a Qt resource
-├── CMakeLists.txt
-└── PKGBUILD
+└── CMakeLists.txt
 ```
 
 ## Theme previews
