@@ -1,5 +1,7 @@
 #include "MirrorListParsing.h"
 
+#include "HelperProtocol.h"
+
 #include <QRegularExpression>
 
 namespace MirrorListParsing
@@ -32,6 +34,27 @@ parseLine( const QString& logLine )
     }
 
     return ParsedLine { content, "", "", "" };
+}
+
+QStringList
+helperArguments( const Request& request )
+{
+    using namespace HelperProtocol;
+
+    QStringList args { QString::fromLatin1( kVerbUpdateMirrorlist ) };
+    for ( const auto& country : request.countries )
+    {
+        args << QString::fromLatin1( kOptCountry ) << country;
+    }
+    const QStringList protocols = request.protocols.isEmpty() ? QStringList { "https" } : request.protocols;
+    for ( const auto& protocol : protocols )
+    {
+        args << QString::fromLatin1( kOptProtocol ) << protocol;
+    }
+    args << QString::fromLatin1( kOptSort ) << request.sort;
+    args << QString::fromLatin1( kOptLatest ) << QString::number( request.latest );
+    args << QString::fromLatin1( kOptDownloadTimeout ) << QString::number( request.downloadTimeout );
+    return args;
 }
 
 }  // namespace MirrorListParsing

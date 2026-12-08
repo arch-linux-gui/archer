@@ -2,6 +2,7 @@
 #define MIRRORLISTPARSING_H
 
 #include <QString>
+#include <QStringList>
 
 namespace MirrorListParsing
 {
@@ -24,6 +25,21 @@ struct ParsedLine
 //   [2024-01-15 10:30:45] WARNING: some message
 // Falls back to logType="" with the raw line in `server` if nothing matches.
 ParsedLine parseLine( const QString& logLine );
+
+// What the Update MirrorList page asks for.
+struct Request
+{
+    QStringList countries;
+    QStringList protocols;  // empty means https
+    QString sort = "rate";
+    int latest = 5;
+    int downloadTimeout = 10;
+};
+
+// Pure: archer-helper's arguments for a request (verb update-mirrorlist plus one option/value
+// pair per item). archer-helper validates every value again on the root side and builds
+// reflector's command line itself, including the output path.
+QStringList helperArguments( const Request& request );
 
 }  // namespace MirrorListParsing
 

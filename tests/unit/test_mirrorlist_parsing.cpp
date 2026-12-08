@@ -2,6 +2,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "HelperCommands.h"
+
+#include <string>
+#include <vector>
+
 TEST_CASE( "MirrorListParsing parses a matched server line", "[mirrorlist][parsing]" )
 {
     const auto parsed = MirrorListParsing::parseLine(
@@ -59,4 +64,74 @@ TEST_CASE( "MirrorListParsing handles an empty line", "[mirrorlist][parsing]" )
 
     CHECK( parsed.server.isEmpty() );
     CHECK( parsed.logType.isEmpty() );
+}
+
+TEST_CASE( "MirrorListParsing::helperArguments produces a request archer-helper accepts", "[mirrorlist][helper]" )
+{
+    MirrorListParsing::Request request;
+    request.countries = { "Germany", "United States" };
+    request.protocols = { "https", "http" };
+    request.sort = "delay";
+    request.latest = 7;
+    request.downloadTimeout = 30;
+
+    const QStringList args = MirrorListParsing::helperArguments( request );
+    CHECK( args
+           == QStringList { "update-mirrorlist",
+                            "--country",
+                            "Germany",
+                            "--country",
+                            "United States",
+                            "--protocol",
+                            "https",
+                            "--protocol",
+                            "http",
+                            "--sort",
+                            "delay",
+                            "--latest",
+                            "7",
+                            "--download-timeout",
+                            "30" } );
+
+    std::vector< std::string > stdArgs;
+    for ( const auto& a : args )
+    {
+        stdArgs.push_back( a.toStdString() );
+    }
+    const auto parsed = HelperCommands::parseArguments( stdArgs );
+    REQUIRE( parsed.ok );
+    CHECK( parsed.request.mirrorlist.countries == std::vector< std::string > { "Germany", "United States" } );
+    CHECK( parsed.request.mirrorlist.latest == 7 );
+}
+
+TEST_CASE( "MirrorListParsing::helperArguments defaults to https", "[mirrorlist][helper]" )
+{
+    MirrorListParsing::Request request;
+    request.countries = { "Worldwide" };
+    const QStringList args = MirrorListParsing::helperArguments( request );
+    CHECK( args.contains( "https" ) );
+    CHECK_FALSE( args.contains( "http" ) );
+}
+
+TEST_CASE( "Every country the Update MirrorList page offers passes archer-helper's check", "[mirrorlist][helper]" )
+{
+    // Keep in step with MirrorlistPage::setupCountriesSection().
+    for ( const char* country : { "Australia",
+                                  "Brazil",
+                                  "Canada",
+                                  "China",
+                                  "France",
+                                  "Germany",
+                                  "India",
+                                  "Japan",
+                                  "Netherlands",
+                                  "Russia",
+                                  "Sweden",
+                                  "United Kingdom",
+                                  "United States",
+                                  "Worldwide" } )
+    {
+        INFO( country );
+        CHECK( HelperCommands::isValidCountry( country ) );
+    }
 }

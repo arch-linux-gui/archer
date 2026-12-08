@@ -2,6 +2,7 @@
 #include "AppPalette.h"
 #include "MirrorListParsing.h"
 #include "PageChrome.h"
+#include "utils/Updates.h"
 
 #include <spdlog/spdlog.h>
 
@@ -12,9 +13,6 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
-#include <QMetaObject>
-#include <QProcess>
-#include <QProcessEnvironment>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -23,10 +21,10 @@
 
 MirrorlistPage::MirrorlistPage( bool dark, QWidget* parent )
     : QWidget( parent )
+    , runner( new Updates::Runner( this ) )
 {
-    // Connect signals for thread-safe UI updates
-    connect( &workerSignals, &MirrorListSignals::logAppended, this, &MirrorlistPage::appendLogToUI );
-    connect( &workerSignals, &MirrorListSignals::updateFinished, this, &MirrorlistPage::onUpdateFinished );
+    connect( runner, &Updates::Runner::lineOutput, this, &MirrorlistPage::processLogLine );
+    connect( runner, &Updates::Runner::finished, this, &MirrorlistPage::onUpdateFinished );
 
     setupUI( dark );
 
@@ -48,6 +46,18 @@ MirrorlistPage::setupUI( bool dark )
     stack->addWidget( logPage );
 
     outer->addWidget( stack, 1 );
+}
+
+bool
+MirrorlistPage::isUpdating() const
+{
+    return runner->isRunning();
+}
+
+void
+MirrorlistPage::refreshUpdateButton()
+{
+    updateButton->setEnabled( !isUpdating() && !selectedCountries.isEmpty() );
 }
 
 void
@@ -267,152 +277,51 @@ MirrorlistPage::onCountryToggled( bool checked )
         spdlog::trace( "Country deselected: {}", country.toStdString() );
     }
 
-    updateButton->setEnabled( !selectedCountries.isEmpty() );
+    refreshUpdateButton();
     spdlog::trace( "Selected countries: {}", selectedCountries.join( ", " ).toStdString() );
 }
 
 void
 MirrorlistPage::onUpdateClicked()
 {
-    spdlog::info( "Mirror update started" );
+    // The button is disabled while an update runs; this also covers a queued second click.
+    if ( isUpdating() )
+    {
+        return;
+    }
 
-    // Gather protocols
-    QStringList protocols;
+    MirrorListParsing::Request request;
+    request.countries = selectedCountries;
     if ( httpsCheck->isChecked() )
     {
-        protocols << "https";
+        request.protocols << "https";
     }
     if ( httpCheck->isChecked() )
     {
-        protocols << "http";
+        request.protocols << "http";
     }
-    if ( protocols.isEmpty() )
+    request.sort = sortCombo->currentText().toLower();
+    request.latest = mirrorSpin->value();
+    request.downloadTimeout = timeoutSpin->value();
+
+    const QStringList args = MirrorListParsing::helperArguments( request );
+    spdlog::info( "Mirror update started: archer-helper {}", args.join( ' ' ).toStdString() );
+
+    if ( !runner->start( args ) )
     {
-        protocols << "https";  // Default to https
+        return;
     }
-
-    const int maxMirrors = mirrorSpin->value();
-    const int timeout = timeoutSpin->value();
-    const QString sortBy = sortCombo->currentText().toLower();
-
-    spdlog::debug( "Selected countries: {}", selectedCountries.join( ", " ).toStdString() );
-    spdlog::debug( "Protocols: {}", protocols.join( ", " ).toStdString() );
-    spdlog::debug( "Max mirrors: {}, timeout: {}s, sort by: {}", maxMirrors, timeout, sortBy.toStdString() );
-
-    // Build reflector arguments for pkexec
-    QStringList args;
-    args << "reflector";
-    args << "--country" << selectedCountries.join( "," );
-    args << "--protocol" << protocols.join( "," );
-    args << "--latest" << QString::number( maxMirrors );
-    args << "--sort" << sortBy;
-    args << "--download-timeout" << QString::number( timeout );
-    args << "--save" << "/etc/pacman.d/mirrorlist";
-    args << "--verbose";
-
-    spdlog::debug( "Reflector args: {}", args.join( " " ).toStdString() );
 
     // Reset the log sub-view and show it
     logTree->clear();
     lineCounter = 0;
+    refreshUpdateButton();
     logCloseButton->setEnabled( false );
-    logCloseButton->setText( "Updating..." );
+    logCloseButton->setText( tr( "Updating..." ) );
     stack->setCurrentWidget( logPage );
+    appendLogToUI( tr( "Starting reflector..." ), "", "" );
 
-    Q_EMIT toastRequested( "Updating mirror list..." );
-    startMirrorListUpdate( args );
-}
-
-void
-MirrorlistPage::startMirrorListUpdate( const QStringList& args )
-{
-    spdlog::debug( "Starting mirror list update thread" );
-    isUpdating = true;
-    updateButton->setEnabled( false );
-
-    // Start update in separate thread (jthread requests-stop-and-joins any previous one on assignment)
-    updateThread = std::jthread(
-        [ this, args ]( std::stop_token )
-        {
-            spdlog::trace( "Update thread started" );
-
-            // Clean environment to avoid Qt library conflicts
-            auto env = QProcessEnvironment::systemEnvironment();
-            env.remove( "LD_LIBRARY_PATH" );
-            env.remove( "QT_PLUGIN_PATH" );
-            env.remove( "QT_QPA_PLATFORM_THEME" );
-
-            spdlog::debug( "Executing: pkexec {}", args.join( " " ).toStdString() );
-
-            // Add initial log entry
-            QMetaObject::invokeMethod( &workerSignals,
-                                       "logAppended",
-                                       Qt::QueuedConnection,
-                                       Q_ARG( QString, "Starting reflector..." ),
-                                       Q_ARG( QString, "" ),
-                                       Q_ARG( QString, "" ) );
-
-            QProcess process;
-            process.setProcessEnvironment( env );
-            process.setProcessChannelMode( QProcess::MergedChannels );
-            process.start( "pkexec", args );
-            process.waitForStarted();
-
-            spdlog::trace( "Process spawned, reading output..." );
-
-            // Read output line by line
-            while ( process.state() != QProcess::NotRunning || process.canReadLine() )
-            {
-                if ( process.canReadLine() )
-                {
-                    const QString line = QString::fromUtf8( process.readLine() ).trimmed();
-                    if ( !line.isEmpty() )
-                    {
-                        processLogLine( line );
-                    }
-                }
-                else
-                {
-                    process.waitForReadyRead( 100 );
-                }
-            }
-
-            // Read any remaining output
-            while ( process.canReadLine() )
-            {
-                const QString line = QString::fromUtf8( process.readLine() ).trimmed();
-                if ( !line.isEmpty() )
-                {
-                    processLogLine( line );
-                }
-            }
-
-            const int returnCode = process.exitCode();
-            spdlog::debug( "Process completed with return code: {}", returnCode );
-
-
-            if ( returnCode == 0 )
-            {
-                QMetaObject::invokeMethod( &workerSignals,
-                                           "logAppended",
-                                           Qt::QueuedConnection,
-                                           Q_ARG( QString, "Update completed successfully!" ),
-                                           Q_ARG( QString, "" ),
-                                           Q_ARG( QString, "" ) );
-            }
-            else
-            {
-                QMetaObject::invokeMethod( &workerSignals,
-                                           "logAppended",
-                                           Qt::QueuedConnection,
-                                           Q_ARG( QString, QString( "Update failed with code %1" ).arg( returnCode ) ),
-                                           Q_ARG( QString, "" ),
-                                           Q_ARG( QString, "" ) );
-            }
-
-            spdlog::trace( "Update thread finishing" );
-            QMetaObject::invokeMethod( &workerSignals, "updateFinished", Qt::QueuedConnection );
-        } );
+    Q_EMIT toastRequested( tr( "Updating mirror list..." ) );
 }
 
 void
@@ -445,12 +354,7 @@ MirrorlistPage::processLogLine( const QString& logLine )
                        parsed.time.toStdString() );
     }
 
-    QMetaObject::invokeMethod( &workerSignals,
-                               "logAppended",
-                               Qt::QueuedConnection,
-                               Q_ARG( QString, parsed.server ),
-                               Q_ARG( QString, parsed.rate ),
-                               Q_ARG( QString, parsed.time ) );
+    appendLogToUI( parsed.server, parsed.rate, parsed.time );
 }
 
 void
@@ -474,19 +378,29 @@ MirrorlistPage::appendLogToUI( const QString& server, const QString& rate, const
 }
 
 void
-MirrorlistPage::onUpdateFinished()
+MirrorlistPage::onUpdateFinished( const ProcessRunner::Result& result )
 {
-    spdlog::trace( "Update finished callback" );
-    isUpdating = false;
-    updateButton->setEnabled( true );
+    refreshUpdateButton();
+
+    const QString summary = tr( "Mirror list update %1" ).arg( ProcessRunner::describe( result ) );
+    appendLogToUI( summary, "", "" );
 
     // Enable the Close button now that update is complete
     if ( logCloseButton )
     {
         logCloseButton->setEnabled( true );
-        logCloseButton->setText( "Close" );
+        logCloseButton->setText( tr( "Close" ) );
     }
 
-    Q_EMIT toastRequested( "Mirror list update finished" );
-    spdlog::info( "Mirror update finished. Progress page remains open for review." );
+    if ( result.outcome == ProcessRunner::Outcome::Success )
+    {
+        spdlog::info( "Mirror update finished" );
+        Q_EMIT toastRequested( tr( "Mirror list updated" ) );
+    }
+    else
+    {
+        spdlog::error( "{}", summary.toStdString() );
+        Q_EMIT toastRequested( summary );
+    }
+    Q_EMIT updateFinished();
 }

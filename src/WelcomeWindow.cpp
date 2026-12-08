@@ -679,7 +679,7 @@ WelcomeWindow::onScreenResolution()
 void
 WelcomeWindow::startUpdatesOperation( const QString& label, const QStringList& pacmanArgs )
 {
-    if ( updatesRunner->isRunning() )
+    if ( updatesRunner->isRunning() || mirrorlistPage->isUpdating() )
     {
         showToast( tr( "An update is already running" ) );
         return;

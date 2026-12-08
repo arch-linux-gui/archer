@@ -6,8 +6,8 @@
 #include <QString>
 #include <QStringList>
 #include <QWidget>
-#include <atomic>
-#include <thread>
+
+#include "utils/ProcessRunner.h"
 
 class QCheckBox;
 class QComboBox;
@@ -16,21 +16,10 @@ class QPushButton;
 class QStackedWidget;
 class QTreeWidget;
 
-// Signals class for thread-safe UI updates
-class MirrorListSignals : public QObject
+namespace Updates
 {
-    Q_OBJECT
-
-public:
-    explicit MirrorListSignals( QObject* parent = nullptr )
-        : QObject( parent )
-    {
-    }
-
-Q_SIGNALS:
-    void logAppended( const QString& server, const QString& rate, const QString& time );
-    void updateFinished();
-};
+class Runner;
+}
 
 // Update MirrorList, as an in-window page: a config sub-view (countries/protocols/sort/settings)
 // and a progress-log sub-view, switched between internally. Only the config sub-view's Back/Close
@@ -49,9 +38,13 @@ public:
     // Re-colors both sub-views' header bars for a possibly-changed system theme.
     void applyTheme( bool dark );
 
+    // True while reflector runs (via pkexec archer-helper update-mirrorlist).
+    [[nodiscard]] bool isUpdating() const;
+
 Q_SIGNALS:
     void backRequested();
     void toastRequested( const QString& message );
+    void updateFinished();
 
 private:
     void setupUI( bool dark );
@@ -62,19 +55,18 @@ private:
     void setupSortSection( class QVBoxLayout* layout );
     void setupSettingsSection( class QVBoxLayout* layout );
 
-    void startMirrorListUpdate( const QStringList& args );
     void processLogLine( const QString& logLine );
+    void refreshUpdateButton();
 
     // Slots
     void onCountryToggled( bool checked );
     void onUpdateClicked();
     void appendLogToUI( const QString& server, const QString& rate, const QString& time );
-    void onUpdateFinished();
+    void onUpdateFinished( const ProcessRunner::Result& result );
 
     // Member variables
     QMap< QString, QCheckBox* > countryCheckboxes;
     QStringList selectedCountries;
-    std::atomic< bool > isUpdating { false };
     int lineCounter = 0;
 
     QStackedWidget* stack = nullptr;
@@ -95,11 +87,7 @@ private:
     QTreeWidget* logTree = nullptr;
     QPushButton* logCloseButton = nullptr;
 
-    // Signals object for thread communication
-    MirrorListSignals workerSignals;
-
-    // Update thread (jthread auto-joins on destruction, including mid-update teardown)
-    std::jthread updateThread;
+    Updates::Runner* runner = nullptr;
 };
 
 #endif  // MIRRORLISTPAGE_H
