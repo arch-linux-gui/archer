@@ -684,7 +684,12 @@ WelcomeWindow::onUpdatesFinished( int exitCode )
 void
 WelcomeWindow::onLaunchAppStore()
 {
-    QProcess::startDetached( "alg-app-store", QStringList() );
+    // Explorer, packaged as `explorer` (formerly `alg-app-store`).
+    if ( !QProcess::startDetached( "explorer", QStringList() ) )
+    {
+        showToast( "Could not launch the App Store (is explorer installed?)" );
+        return;
+    }
     showToast( "Launching App Store..." );
 }
 

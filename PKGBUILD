@@ -26,6 +26,7 @@ depends=(
 makedepends=('cmake' 'git')
 checkdepends=('catch2')
 optdepends=(
+    'explorer: the ALG app store (Launch App Store button)'
     'plasma-workspace: KDE Plasma theme switching and display settings (kcmshell6, qdbus6, lookandfeeltool, plasma-apply-colorscheme, plasma-apply-cursortheme)'
     'kconfig: KDE Plasma theme switching (kwriteconfig6)'
     'konsole: KDE Plasma system-update terminal'
@@ -41,6 +42,11 @@ optdepends=(
     'tela-circle-icon-theme: ALG theme icons (theme selector, all desktop environments)'
     'mcmojave-cursors: ALG theme cursor (theme selector, all desktop environments)'
 )
+
+# archer was packaged as alg-welcome up to 3.x.
+provides=('alg-welcome')
+conflicts=('alg-welcome')
+replaces=('alg-welcome')
 
 source=("archer::git+https://github.com/arch-linux-gui/archer.git#tag=v$pkgver")
 sha256sums=('SKIP')

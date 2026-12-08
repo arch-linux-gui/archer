@@ -89,7 +89,7 @@ install(FILES archer.desktop
 
 # Install license
 install(FILES LICENSE
-    DESTINATION share/licenses/alg-welcome
+    DESTINATION share/licenses/archer
 )
 
 # Install assets
