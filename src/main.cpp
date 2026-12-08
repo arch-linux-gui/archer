@@ -1,5 +1,4 @@
 #include "WelcomeWindow.h"
-#include "utils/Autostart.h"
 #include "utils/Logging.h"
 
 #include <spdlog/spdlog.h>
@@ -32,8 +31,11 @@ main( int argc, char* argv[] )
     QCommandLineOption versionOption( QStringList() << "version", "Display version information" );
     parser.addOption( versionOption );
 
+    // Kept so existing launchers that pass it don't fail on an unknown option. Launching no longer
+    // changes autostart: the package's /etc/xdg/autostart entry does that, and the header switch
+    // is the user's per-user override.
     QCommandLineOption noAutostartOption( QStringList() << "n" << "no-autostart",
-                                          "Don't check autostart status on launch" );
+                                          "Ignored (kept for compatibility; launching no longer changes autostart)" );
     parser.addOption( noAutostartOption );
 
     QCommandLineOption debugOption( QStringList() << "d" << "debug", "Enable debug-level logging (equivalent to -v)" );
@@ -55,13 +57,6 @@ main( int argc, char* argv[] )
     {
         printf( "%s %s\n", qPrintable( app.applicationName() ), qPrintable( app.applicationVersion() ) );
         return 0;
-    }
-
-    // Always ensure autostart is enabled so the welcome app displays on boot (important for the
-    // live ISO), unless the caller explicitly opted out.
-    if ( !parser.isSet( noAutostartOption ) )
-    {
-        Autostart::toggleAutostart( true );
     }
 
     WelcomeWindow window;
