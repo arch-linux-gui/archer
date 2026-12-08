@@ -22,11 +22,11 @@ inline constexpr const char* kOptSort = "--sort";
 inline constexpr const char* kOptLatest = "--latest";
 inline constexpr const char* kOptDownloadTimeout = "--download-timeout";
 
-// Ranges accepted for the numeric options (the GUI offers a subset).
+// Ranges accepted for the numeric options; MirrorlistPage's spin boxes use the same bounds.
 inline constexpr int kLatestMin = 1;
-inline constexpr int kLatestMax = 100;
-inline constexpr int kDownloadTimeoutMin = 1;
-inline constexpr int kDownloadTimeoutMax = 300;
+inline constexpr int kLatestMax = 20;
+inline constexpr int kDownloadTimeoutMin = 5;
+inline constexpr int kDownloadTimeoutMax = 60;
 
 // Exit codes of the helper itself.
 inline constexpr int kExitUsage = 64;  // EX_USAGE: unknown verb, bad or extra argument

@@ -1,5 +1,6 @@
 #include "MirrorlistPage.h"
 #include "AppPalette.h"
+#include "HelperProtocol.h"
 #include "MirrorListParsing.h"
 #include "PageChrome.h"
 #include "utils/Updates.h"
@@ -172,8 +173,8 @@ MirrorlistPage::setupCountriesSection( QVBoxLayout* layout )
     grid->setSpacing( 10 );
 
     const QStringList countries
-        = { "Australia", "Brazil",      "Canada", "China",  "France",         "Germany",       "India",
-            "Japan",     "Netherlands", "Russia", "Sweden", "United Kingdom", "United States", "Worldwide" };
+        = { "Australia", "Brazil",      "Canada", "China",  "France",         "Germany",      "India",
+            "Japan",     "Netherlands", "Russia", "Sweden", "United Kingdom", "United States" };
 
     for ( int i = 0; i < countries.size(); ++i )
     {
@@ -233,7 +234,7 @@ MirrorlistPage::setupSettingsSection( QVBoxLayout* layout )
     // Max fresh mirrors
     auto* mirrorLabel = new QLabel( "Max Fresh Mirrors:" );
     mirrorSpin = new QSpinBox();
-    mirrorSpin->setRange( 1, 20 );
+    mirrorSpin->setRange( HelperProtocol::kLatestMin, HelperProtocol::kLatestMax );
     mirrorSpin->setValue( 5 );
 
     hbox->addWidget( mirrorLabel );
@@ -242,7 +243,7 @@ MirrorlistPage::setupSettingsSection( QVBoxLayout* layout )
     // Timeout
     auto* timeoutLabel = new QLabel( "Timeout (s):" );
     timeoutSpin = new QSpinBox();
-    timeoutSpin->setRange( 5, 60 );
+    timeoutSpin->setRange( HelperProtocol::kDownloadTimeoutMin, HelperProtocol::kDownloadTimeoutMax );
     timeoutSpin->setValue( 10 );
 
     hbox->addWidget( timeoutLabel );

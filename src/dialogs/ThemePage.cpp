@@ -196,6 +196,7 @@ ThemePage::setupUI( bool dark )
     confirmLayout->setContentsMargins( 18, 12, 18, 12 );
 
     confirmLabel = new QLabel();
+    confirmLabel->setTextFormat( Qt::PlainText );
     confirmLayout->addWidget( confirmLabel, 1 );
 
     cancelButton = new QPushButton( tr( "Cancel" ) );

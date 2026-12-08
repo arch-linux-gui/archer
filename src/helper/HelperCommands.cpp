@@ -156,7 +156,9 @@ isValidCountry( const std::string& value )
 bool
 isValidProtocol( const std::string& value )
 {
-    static constexpr std::array< const char*, 4 > kProtocols = { "https", "http", "rsync", "ftp" };
+    // Only what pacman can fetch and the GUI offers. rsync would also make reflector run rsync as
+    // root against third-party servers while rating mirrors.
+    static constexpr std::array< const char*, 2 > kProtocols = { "https", "http" };
     return std::any_of( kProtocols.begin(), kProtocols.end(), [ & ]( const char* p ) { return value == p; } );
 }
 
@@ -342,21 +344,31 @@ cleanEnvironment( const char* lang )
 bool
 mirrorlistHasServers( const std::string& text )
 {
+    // At least one Server line, and every Server line must be an http(s) URL pacman can fetch.
+    bool found = false;
     std::istringstream stream( text );
     std::string line;
     while ( std::getline( stream, line ) )
     {
         const auto start = line.find_first_not_of( " \t" );
-        if ( start != std::string::npos && line.compare( start, 6, "Server" ) == 0 )
+        if ( start == std::string::npos || line.compare( start, 6, "Server" ) != 0 )
         {
-            const auto equals = line.find_first_not_of( " \t", start + 6 );
-            if ( equals != std::string::npos && line[ equals ] == '=' )
-            {
-                return true;
-            }
+            continue;
         }
+        const auto equals = line.find_first_not_of( " \t", start + 6 );
+        if ( equals == std::string::npos || line[ equals ] != '=' )
+        {
+            continue;
+        }
+        const auto url = line.find_first_not_of( " \t", equals + 1 );
+        if ( url == std::string::npos
+             || ( line.compare( url, 8, "https://" ) != 0 && line.compare( url, 7, "http://" ) != 0 ) )
+        {
+            return false;
+        }
+        found = true;
     }
-    return false;
+    return found;
 }
 
 }  // namespace HelperCommands

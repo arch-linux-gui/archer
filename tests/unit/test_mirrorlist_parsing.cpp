@@ -107,7 +107,7 @@ TEST_CASE( "MirrorListParsing::helperArguments produces a request archer-helper 
 TEST_CASE( "MirrorListParsing::helperArguments defaults to https", "[mirrorlist][helper]" )
 {
     MirrorListParsing::Request request;
-    request.countries = { "Worldwide" };
+    request.countries = { "Germany" };
     const QStringList args = MirrorListParsing::helperArguments( request );
     CHECK( args.contains( "https" ) );
     CHECK_FALSE( args.contains( "http" ) );
@@ -128,8 +128,7 @@ TEST_CASE( "Every country the Update MirrorList page offers passes archer-helper
                                   "Russia",
                                   "Sweden",
                                   "United Kingdom",
-                                  "United States",
-                                  "Worldwide" } )
+                                  "United States" } )
     {
         INFO( country );
         CHECK( HelperCommands::isValidCountry( country ) );

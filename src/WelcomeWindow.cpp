@@ -206,6 +206,7 @@ WelcomeWindow::setupUI()
     // Floating toast, overlaid on the whole window rather than the current page so it survives
     // navigation between pages.
     toastLabel = new QLabel( this );
+    toastLabel->setTextFormat( Qt::PlainText );
     toastLabel->setObjectName( "toast" );
     toastLabel->hide();
     toastLabel->setAttribute( Qt::WA_TransparentForMouseEvents );
