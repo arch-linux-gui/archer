@@ -2,9 +2,23 @@
 #define RESOLUTION_H
 
 #include <QString>
+#include <QStringList>
 
-namespace Resolution {
-    void screenResolution(const QString &desktopEnv);
-}
+namespace Resolution
+{
 
-#endif // RESOLUTION_H
+struct Command
+{
+    QString program;
+    QStringList arguments;
+};
+
+// Pure: selects the display-settings command for a desktop environment, without running it.
+// Returns a Command with an empty `program` for an unsupported desktopEnv.
+Command commandFor( const QString& desktopEnv );
+
+void screenResolution( const QString& desktopEnv );
+
+}  // namespace Resolution
+
+#endif  // RESOLUTION_H

@@ -1,17 +1,31 @@
-name: Build ALG Welcome - Test Build
+name: Build Archer - Test Build
 
 on:
   pull_request:
     branches: [main]
 
 jobs:
+  format:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+
+    steps:
+      - name: Install dependencies
+        run: pacman -Syu --noconfirm clang git
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check formatting
+        run: find src tests -regex '.*\.\(cpp\|h\)$' -print0 | xargs -0 clang-format --dry-run --Werror
+
   build:
     runs-on: ubuntu-latest
     container: archlinux:latest
 
     steps:
       - name: Install dependencies
-        run: pacman -Syu --noconfirm base-devel cmake qt6-base git
+        run: pacman -Syu --noconfirm base-devel cmake qt6-base spdlog fmt catch2 git
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,3 +35,29 @@ jobs:
 
       - name: Build
         run: cmake --build build -j$(nproc)
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitize:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+
+    steps:
+      - name: Install dependencies
+        run: pacman -Syu --noconfirm base-devel cmake qt6-base spdlog fmt catch2 git
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure (ASan + UBSan)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build build -j$(nproc)
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

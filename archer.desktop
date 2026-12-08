@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=ALG Welcome
+Name=Archer
 GenericName=Welcome
 Keywords=utility;system;welcome;
 Encoding=UTF-8
 Terminal=false
-Exec=alg-welcome
-Icon=welcome
-Comment=ALG Onboarding & Maintenance tool
+Exec=archer
+Icon=archer
+Comment=ALG Welcome and onboarding utility
 Categories=System;Install;
 StartupNotify=true

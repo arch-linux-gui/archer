@@ -7,6 +7,7 @@ on:
       - '**.cpp'
       - '**.h'
       - 'CMakeLists.txt'
+      - 'VERSION'
       - '.github/workflows/**'
   workflow_dispatch:
 
@@ -21,7 +22,7 @@ jobs:
       - name: Install dependencies
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel git cmake qt6-base
+          pacman -S --noconfirm --needed base-devel git cmake qt6-base spdlog fmt catch2
 
       - name: Checkout code
         uses: actions/checkout@v4
@@ -31,10 +32,10 @@ jobs:
       - name: Mark git directory as safe
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Extract version from CMakeLists.txt
+      - name: Extract version from VERSION file
         id: get_version
         run: |
-          VERSION=$(grep -oP 'project\(alg-welcome VERSION \K[0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt)
+          VERSION=$(tr -d '[:space:]' < VERSION)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Detected version: $VERSION"
 
@@ -42,12 +43,12 @@ jobs:
         id: check_release
         run: |
           if [[ "${{ github.event_name }}" == "push" ]]; then
-            if git diff --name-only HEAD~1 HEAD | grep -q "CMakeLists.txt"; then
+            if git diff --name-only HEAD~1 HEAD | grep -q "^VERSION$"; then
               echo "should_release=true" >> $GITHUB_OUTPUT
-              echo "Release triggered: CMakeLists.txt changed on main branch"
+              echo "Release triggered: VERSION changed on main branch"
             else
               echo "should_release=false" >> $GITHUB_OUTPUT
-              echo "No release: CMakeLists.txt not changed"
+              echo "No release: VERSION not changed"
             fi
           else
             echo "should_release=false" >> $GITHUB_OUTPUT
@@ -60,23 +61,26 @@ jobs:
       - name: Build
         run: cmake --build build -j$(nproc)
 
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
       - name: Strip binary
-        run: strip build/alg-welcome
+        run: strip build/archer
 
       - name: Package artifacts
         run: |
           mkdir -p release
-          cp build/alg-welcome release/
-          cp styles.qss release/
-          cp -r assets release/
+          cp build/archer release/
+          mkdir -p release/assets
+          cp assets/archer.png release/assets/
           cd release
-          tar -czf alg-welcome-linux-x86_64.tar.gz alg-welcome styles.qss assets/
+          tar -czf archer-linux-x86_64.tar.gz archer assets/archer.png
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: alg-welcome-binary
-          path: release/alg-welcome-linux-x86_64.tar.gz
+          name: archer-binary
+          path: release/archer-linux-x86_64.tar.gz
           retention-days: 30
 
   release:
@@ -92,28 +96,101 @@ jobs:
       - name: Download build artifact
         uses: actions/download-artifact@v4
         with:
-          name: alg-welcome-binary
+          name: archer-binary
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.build.outputs.version }}
-          name: "ALG Welcome v${{ needs.build.outputs.version }}"
-          files: alg-welcome-linux-x86_64.tar.gz
+          name: "Archer v${{ needs.build.outputs.version }}"
+          files: archer-linux-x86_64.tar.gz
           body: |
-            ## ALG Welcome v${{ needs.build.outputs.version }}
+            ## Archer v${{ needs.build.outputs.version }}
 
             ### Installation
             ```bash
-            tar -xzf alg-welcome-linux-x86_64.tar.gz
-            sudo install -Dm755 alg-welcome /usr/local/bin/alg-welcome
-            sudo install -Dm644 styles.qss /usr/local/share/alg-welcome/styles.qss
-            sudo install -Dm644 assets/welcome.png /usr/local/share/pixmaps/welcome.png
+            tar -xzf archer-linux-x86_64.tar.gz
+            sudo install -Dm755 archer /usr/local/bin/archer
+            sudo install -Dm644 assets/archer.png /usr/local/share/pixmaps/archer.png
             ```
 
             ### Requirements
             - Qt6 Base (qt6-base on Arch Linux)
             - Arch-based distribution
           make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Optional/best-effort: builds a pacman-ingestible .pkg.tar.zst from PKGBUILD, in a clean
+  # chroot (via devtools' extra-x86_64-build) rather than the already-populated container, so
+  # the dependency list is verified against a minimal base. A failure here is reported but
+  # never blocks the plain-binary release above, which has already completed by this point.
+  package:
+    needs: [build, release]
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+      options: --privileged
+    if: needs.build.outputs.should_release == 'true'
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - name: Install devtools
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed devtools base-devel git
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # The committed PKGBUILD's pkgver is only bumped by hand, but its source is
+      # `#tag=v$pkgver`: point it at the tag the release job just created. Runs before the
+      # chown below, so the rewritten file still ends up owned by the build user.
+      - name: Set pkgver to the released version
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected version '$VERSION' from the build job" >&2
+            exit 1
+          fi
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if ! git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}"; then
+            echo "Tag v${VERSION} does not exist on origin" >&2
+            exit 1
+          fi
+          sed -i "s/^pkgver=.*/pkgver=${VERSION}/" PKGBUILD
+          grep -n '^pkgver=' PKGBUILD
+
+      - name: Create unprivileged build user
+        run: |
+          useradd -m builduser
+          echo "builduser ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+          chown -R builduser:builduser "$GITHUB_WORKSPACE"
+
+      - name: Build package in a clean chroot
+        working-directory: ${{ github.workspace }}
+        run: su builduser -c "cd '$GITHUB_WORKSPACE' && extra-x86_64-build"
+
+      - name: Locate built package
+        id: locate_pkg
+        run: |
+          pkgfile=$(ls archer-*.pkg.tar.zst | head -n1)
+          echo "pkgfile=$pkgfile" >> "$GITHUB_OUTPUT"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: archer-pkg
+          path: ${{ steps.locate_pkg.outputs.pkgfile }}
+          retention-days: 30
+
+      - name: Attach package to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build.outputs.version }}
+          files: ${{ steps.locate_pkg.outputs.pkgfile }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

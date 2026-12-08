@@ -1,107 +1,116 @@
-# ALG Welcome
+# Archer (ALG Welcome App)
 
-Welcome to **ALG Welcome** – a fast, lightweight welcome application for ALG built with **Qt6 and modern C++**. This application simplifies your ALG experience by offering an intuitive graphical interface with features designed to help you get started and maintain your system with confidence.
+**Archer** is a fast, lightweight welcome/onboarding application for ALG, built with Qt6 and
+modern C++. It launches the Calamares installer on the live ISO, launches the ALG app store post
+install, and provides a few onboarding utilities (mirrorlist refresh, screen resolution, system
+updates, autostart, light/dark theme toggling).
 
-## Table of Contents
-
-- [Features](#features)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Contributing](#contributing)
-- [License](#license)
-- [Authors](#authors)
-- [Contact](#contact)
-
-## Features
-
-- **Install ALG:** Launch the Calamares installer for system installation (Live ISO only).
-- **System Updates:** Keep your system current with the built-in Pacman updater.
-- **Mirrorlist Updater:** Refresh your Arch Linux mirrorlist using reflector to ensure optimal package download speeds.
-- **Screen Resolution:** Adjust and manage your screen resolution settings directly from the application.
-- **Social Media Links:** Quick access to GitHub and Discord communities.
-- **AutoStart Management:** Enable or disable automatic startup of the welcome application on login.
-- **Theme Management:** Toggle between light and dark themes for KDE Plasma, GNOME, and Xfce desktop environments.
-- **Modern UI:** Enjoy a fast, native interface built with Qt6 and optimized C++17 with LTO (Link Time Optimization).
-
-## Installation
-
-### Prerequisites
+## Prerequisites
 
 - **C++ Compiler:** GCC 7+ or Clang 5+ with C++17 support
-- **CMake:** Version 3.16 or later
-- **Qt6:** Qt6 Core, Widgets, and Gui modules
-- **Operating System:** Made for ALG. Should work on Arch Linux, and its derivative distributions.
+- **CMake:** 3.16+
+- **Qt6:** Core, Widgets, Gui modules
+- **spdlog** and **fmt:** logging
+- **Catch2** (v3): test suite only, needed with the default `-DBUILD_TESTS=ON` (falls back to
+  CMake `FetchContent` if not installed locally)
 
-On Arch Linux, install the required dependencies:
+On Arch Linux:
 
 ```bash
-sudo pacman -S qt6-base cmake make gcc
+sudo pacman -S qt6-base spdlog fmt catch2 cmake make gcc
 ```
 
-### Building from Source
-
-1. **Clone the Repository:**
-   ```bash
-   git clone https://github.com/arch-linux-gui/alg-welcome.git
-   cd alg-welcome
-   ```
-
-2. **Build the Application:**
-   ```bash
-   ./build.sh
-   ```
-
-3. **Run the Application:**
-   ```bash
-   ./alg-welcome
-   ```
-
-4. **Install System-Wide (Optional):**
-   ```bash
-   sudo make install
-   ```
-
-   This installs:
-   - Binary to `/usr/local/bin/alg-welcome`
-   - Desktop file to `/usr/local/share/applications/welcome.desktop`
-   - Icon to `/usr/local/share/pixmaps/welcome.png`
-   - Stylesheet to `/usr/local/share/alg-welcome/styles.qss`
-
-## Usage
-
-When you launch **ALG Welcome**, you'll be greeted by a modern Qt interface that provides:
-
-- **Install & Setup:** Install the ALG system (Live ISO only) or adjust screen resolution settings.
-- **Basic Utilities:** Update your system packages with Pacman or refresh the mirrorlist using reflector for faster downloads.
-- **Social Media Links:** Quick access to the GitHub repository and Discord community.
-- **Get Started:** Toggle autostart functionality and switch between light/dark themes for your desktop environment.
-- **About Us:** Learn more about the Arka Linux GUI project and its developers.
-
-### Command-Line Options
+## Building
 
 ```bash
-alg-welcome [options]
+git clone https://github.com/arch-linux-gui/archer.git
+cd archer
+./build.sh              # or: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j$(nproc)
+./build/archer
+```
+
+Install system-wide:
+
+```bash
+sudo cmake --install build
+```
+
+This installs the binary to `bin/archer`, the desktop file to `share/applications/archer.desktop`,
+the icon to `share/pixmaps/archer.png` and the autostart entry to `/etc/xdg/autostart`, relative
+to the install prefix (`/usr/local` by default). The stylesheet, icons and theme previews are
+compiled into the binary as Qt resources.
+
+### Packaging (PKGBUILD)
+
+A `PKGBUILD` is provided for a proper pacman-managed install instead of `cmake --install`:
+
+```bash
+makepkg -si
+```
+
+Its `depends` are audited from every external binary the app actually shells out to; desktop-
+environment-specific tools (theme switching, display settings, terminal emulators) are
+`optdepends` rather than `depends`, since a given ALG edition only needs its own DE's tools.
+
+## Testing
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j$(nproc)
+ctest --test-dir build --output-on-failure
+```
+
+Pass `-DBUILD_TESTS=OFF` to `cmake -B build` to skip building the test suite entirely.
+
+## Command-Line Options
+
+```bash
+archer [options]
 
 Options:
-  --version    Display version information
-  --debug      Enable debug logging output
-  -h, --help   Show help information
+  --version             Display version information
+  -h, --help            Show help information
+  -n, --no-autostart    Ignored (kept for compatibility)
+  -d, --debug           Enable debug-level logging (equivalent to -v)
+  -v, --verbose         Increase log verbosity (-v for debug, -vv for trace)
+  --log-level <level>   Set the log level explicitly (trace, debug, info,
+                         warn, error, critical, off)
 ```
+
+## Autostart
+
+The package installs `/etc/xdg/autostart/archer.desktop`, so Archer opens at login on the live
+ISO and for new users. The **AutoStart** switch in the header stores the user's choice in
+`~/.config/autostart/archer.desktop` (`$XDG_CONFIG_HOME/autostart`): turning it off writes an
+entry with `Hidden=true` that overrides the system one; turning it on removes that override. No
+root password is needed, and launching Archer never changes the setting.
+
+Logs are written to stderr and to a log file — `/var/log/archer/archer.log` if writable, falling
+back to `~/.local/state/archer/archer.log` (`$XDG_STATE_HOME/archer`, created mode 0700)
+otherwise. The chosen path is printed at debug level on startup.
+
+## Root access
+
+Archer itself never runs as root. The system update, "Refresh & Update" and mirrorlist buttons
+run `pkexec /usr/lib/archer/archer-helper <verb>`, and the helper is the only program Archer asks
+polkit for. It accepts three verbs and nothing else:
+
+| Verb | Runs |
+|---|---|
+| `system-update` | `/usr/bin/pacman --noconfirm -Syu` |
+| `refresh-update` | `/usr/bin/pacman --noconfirm -Syyu` |
+| `update-mirrorlist --country C... [--protocol P...] [--sort S] [--latest N] [--download-timeout N]` | `/usr/bin/reflector`, into a temporary file that replaces `/etc/pacman.d/mirrorlist` only if it lists at least one server (the old one is kept as `mirrorlist.bak`) |
+
+Every value is checked against an allow-list, programs are run by absolute path with a minimal
+environment, and the pacman verbs refuse to start while `/var/lib/pacman/db.lck` exists. The
+polkit action is `org.arkalinuxgui.archer.run-helper` (`auth_admin_keep`), installed to
+`/usr/share/polkit-1/actions/org.arkalinuxgui.archer.policy`; its `exec.path` is generated from
+`CMAKE_INSTALL_LIBEXECDIR` (the PKGBUILD passes `lib/archer`).
 
 ## License
 
-This project is distributed under the MIT License. See the [LICENSE](LICENSE) file for complete details.
+MIT — see [LICENSE](LICENSE).
 
 ## Authors
 
-- **DemonKiller** – Core Team Developer
-- **Akash6222** – Core Team Developer
-- **harshau007** – Core Team Developer
-
-## Contact
-
-For support or inquiries, please visit our [website](https://www.arkalinuxgui.org) or open an issue on our GitHub repository.
-
----
-
-*Arka Linux GUI: Simplifying the Arch Linux Experience, One Click at a Time.*
+DemonKiller, Akash6222, harshau007 — ALG Core Team. Website: https://www.arkalinuxgui.org

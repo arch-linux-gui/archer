@@ -2,89 +2,91 @@
 #define THEMES_H
 
 #include <QString>
-#include <QMap>
+#include <QStringList>
+#include <QVector>
 #include <memory>
 
-namespace Themes {
-
-// Forward declarations
-class ThemeManager;
+namespace Themes
+{
 
 // Check if a theme name indicates a dark theme
-bool isDarkTheme(const QString &theme);
+bool isDarkTheme( const QString& theme );
 
-// Get current theme for the desktop environment
-QString getCurrentTheme(const QString &desktopEnv);
+// A single selectable theme option. Every desktop environment offers exactly four: the DE's own
+// stock look ("Default") and the ALG look ("ALG Theme"), each in a light and a dark variant.
+struct ThemePreset
+{
+    QString id;  // "default-light" | "default-dark" | "alg-light" | "alg-dark"
+    QString displayName;  // e.g. "Breeze Dark", "Qogir Light" - what the picker shows
+    QString family;  // "Default" or "ALG Theme" - for grouping in the picker
+    bool isDark = false;
+    // Qt resource path of a screenshot, ":/previews/<desktop>-<id>.png". The file may be absent
+    // (the theme page then draws a plain light/dark swatch): CMake compiles in whatever PNGs are
+    // in assets/previews/.
+    QString preview;
+};
 
-// Toggle between light and dark theme
-void toggleTheme(bool dark, const QString &desktopEnv);
+// What the desktop currently looks like, as far as the theme manager can tell.
+struct CurrentTheme
+{
+    QString presetId;  // one of the ThemePreset ids, or empty if no preset matches
+    bool dark = true;  // whether the current look is dark, even when no preset matches
+    bool known = true;  // false if the configuration couldn't be read at all (dark is a guess)
+};
 
-// Abstract base class for theme managers
-class ThemeManager {
+// Outcome of one external command. ok is true only if it started, exited normally and with 0.
+struct CommandResult
+{
+    bool ok = false;
+    QString output;  // stdout, trimmed
+    QString error;  // why it failed, for logs and messages; empty on success
+};
+
+// Runs `program` with `arguments` (no shell) and waits for it. Blocks, so call it from a worker
+// thread, never the GUI thread.
+[[nodiscard]] CommandResult runCommand( const QString& program, const QStringList& arguments, int timeoutMs = 30000 );
+
+// Outcome of applying a preset. Every step is attempted even after one fails, so a single broken
+// tool doesn't leave the rest of the look half-switched; failedStep names the first failure.
+struct ApplyResult
+{
+    QString failedStep;  // translated, user-facing name of the first step that failed
+    QString error;  // that step's error detail
+    int failures = 0;
+
+    // Records the outcome of one step. `optional` steps are logged but don't fail the result.
+    void record( const QString& step, const CommandResult& result, bool optional = false );
+    [[nodiscard]] bool ok() const { return failures == 0; }
+};
+
+// Abstract base class for theme managers. Concrete per-DE implementations live under
+// src/utils/themes/ (kde.h, gnome.h, xfce.h) - this header only owns the shared interface and
+// the factory below, so callers that just need to drive a ThemeManager don't have to pull in
+// every DE's implementation details.
+//
+// Implementations hold no mutable state, so the const members below may run on a worker thread
+// (they block on files and external commands; the theme page calls them via QtConcurrent).
+class ThemeManager
+{
 public:
     virtual ~ThemeManager() = default;
-    
-    virtual QString getCurrentTheme() = 0;
-    virtual void setTheme(bool dark) = 0;
-};
 
-// KDE Plasma theme manager
-class KDETheme : public ThemeManager {
-public:
-    KDETheme();
-    QString getCurrentTheme() override;
-    void setTheme(bool dark) override;
-    
-private:
-    static constexpr const char* DEFAULT_COLOR_SCHEME = "org.kde.breeze.desktop";
-    
-    QString getColorSchemeFromFile(const QString &configFile, 
-                                   const QString &sectionName, 
-                                   const QString &keyName);
-    QString formatColorScheme(const QString &colorScheme);
-    QString getLookAndFeelPackage();
-    
-    QString homeDir;
-    QStringList configFiles;
-};
+    // The four presets this DE supports, in display order.
+    virtual QVector< ThemePreset > availablePresets() const = 0;
+    // The one-line note shown under the "ALG Themes" family, naming the cursor and icon themes
+    // this DE's ALG presets apply (they differ per edition, e.g. GNOME uses Vimix cursors).
+    virtual QString algThemeNote() const = 0;
+    // Reads the desktop's live configuration. May block.
+    [[nodiscard]] virtual CurrentTheme currentTheme() const = 0;
+    // Applies every part of the preset. May block for several seconds.
+    [[nodiscard]] virtual ApplyResult applyPreset( const QString& id ) const = 0;
 
-// GNOME theme manager
-class GNOMETheme : public ThemeManager {
-public:
-    GNOMETheme();
-    QString getCurrentTheme() override;
-    void setTheme(bool dark) override;
-    
-private:
-    struct ThemeConfig {
-        QString icons;
-        QString shell;
-        QString gtk;
-        QString colorScheme;
-    };
-    
-    static const ThemeConfig DARK_THEME;
-    static const ThemeConfig LIGHT_THEME;
-    
-    QString getGSetting(const QString &schema, const QString &key);
-    void setGSetting(const QString &schema, const QString &key, const QString &value);
-};
-
-// XFCE theme manager
-class XFCETheme : public ThemeManager {
-public:
-    XFCETheme();
-    QString getCurrentTheme() override;
-    void setTheme(bool dark) override;
-    
-private:
-    QString getXfconfValue(const QString &channel, const QString &propertyPath);
-    void setXfconfValue(const QString &channel, const QString &propertyPath, const QString &value);
+    [[nodiscard]] QString currentPresetId() const { return currentTheme().presetId; }
 };
 
 // Factory function to get appropriate theme manager
-std::unique_ptr<ThemeManager> getThemeManager(const QString &desktopEnv);
+std::unique_ptr< ThemeManager > getThemeManager( const QString& desktopEnv );
 
-} // namespace Themes
+}  // namespace Themes
 
-#endif // THEMES_H
+#endif  // THEMES_H

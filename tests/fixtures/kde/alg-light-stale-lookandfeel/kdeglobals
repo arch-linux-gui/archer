@@ -1,0 +1,8 @@
+[General]
+ColorScheme=Qogirlight
+
+[Icons]
+Theme=Tela-circle
+
+[KDE]
+LookAndFeelPackage=org.kde.breezedark.desktop

@@ -1,34 +1,54 @@
 #include "Updates.h"
-#include <QProcess>
-#include <QProcessEnvironment>
-#include <QDebug>
 
-namespace Updates {
+#include "HelperProtocol.h"
 
-void updateSystem(const QString &desktopEnv) {
-    if (desktopEnv == "xfce") {
-        QProcess::startDetached("xfce4-terminal", QStringList() 
-            << "-x" << "pkexec" << "pacman" << "--noconfirm" << "-Syu");
-        
-    } else if (desktopEnv == "gnome") {
-        QProcess::startDetached("kgx", QStringList() 
-            << "--" << "sudo" << "pacman" << "--noconfirm" << "-Syu");
-        
-    } else if (desktopEnv == "kde") {
-        // Remove problematic environment variables for KDE
-        auto env = QProcessEnvironment::systemEnvironment();
-        env.remove("LD_LIBRARY_PATH");
-        env.remove("QT_PLUGIN_PATH");
-        env.remove("QT_QPA_PLATFORM_THEME");
-        
-        QProcess process;
-        process.setProcessEnvironment(env);
-        process.startDetached("konsole", QStringList() 
-            << "-e" << "sudo" << "pacman" << "--noconfirm" << "-Syu");
-        
-    } else {
-        qDebug() << "Unsupported desktop environment:" << desktopEnv;
-    }
+namespace Updates
+{
+
+QString
+pkexecProgram()
+{
+    return QStringLiteral( "/usr/bin/pkexec" );
 }
 
-} // namespace Updates
+QString
+helperProgram()
+{
+    return QStringLiteral( ARCHER_HELPER_PATH );
+}
+
+QStringList
+updateArgs()
+{
+    return { QString::fromLatin1( HelperProtocol::kVerbSystemUpdate ) };
+}
+
+QStringList
+syncArgs()
+{
+    return { QString::fromLatin1( HelperProtocol::kVerbRefreshUpdate ) };
+}
+
+Runner::Runner( QObject* parent, const QString& pkexec, const QString& helper )
+    : QObject( parent )
+    , pkexec( pkexec )
+    , helper( helper )
+    , runner( new ProcessRunner( this ) )
+{
+    connect( runner, &ProcessRunner::lineOutput, this, &Runner::lineOutput );
+    connect( runner, &ProcessRunner::finished, this, &Runner::finished );
+}
+
+bool
+Runner::isRunning() const
+{
+    return runner->isRunning();
+}
+
+bool
+Runner::start( const QStringList& helperArgs )
+{
+    return runner->start( pkexec, QStringList { helper } + helperArgs );
+}
+
+}  // namespace Updates

@@ -1,397 +1,828 @@
 #include "WelcomeWindow.h"
-#include "AboutUsDialog.h"
-#include "MirrorListDialog.h"
-#include "utils/Extras.h"
+#include "dialogs/AboutPage.h"
+#include "dialogs/AppPalette.h"
+#include "dialogs/MirrorlistPage.h"
+#include "dialogs/ThemePage.h"
 #include "utils/Autostart.h"
-#include "utils/Themes.h"
+#include "utils/Extras.h"
 #include "utils/Resolution.h"
+#include "utils/Themes.h"
 #include "utils/Updates.h"
-#include "utils/Logger.h"
+
+#include <spdlog/spdlog.h>
 
 #include <QApplication>
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QGridLayout>
-#include <QLabel>
-#include <QPushButton>
 #include <QCheckBox>
-#include <QPixmap>
-#include <QIcon>
-#include <QScreen>
+#include <QCloseEvent>
+#include <QColor>
 #include <QFile>
-#include <QDir>
-#include <QStandardPaths>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPalette>
+#include <QPixmap>
+#include <QPlainTextEdit>
 #include <QProcess>
+#include <QPushButton>
+#include <QResizeEvent>
+#include <QScreen>
+#include <QSignalBlocker>
+#include <QStackedWidget>
+#include <QStandardPaths>
+#include <QTime>
+#include <QVBoxLayout>
 
-WelcomeWindow::WelcomeWindow(QWidget *parent) 
-    : QMainWindow(parent)
-    , calamaresTimer(std::make_unique<QTimer>())
+namespace
 {
-    // Setup search paths for assets
-    QDir::setSearchPaths("assets", {
-        "/usr/share/alg-welcome/assets",
-        QDir::currentPath() + "/assets",
-        QDir::currentPath() + "/../assets" // Support running from build directory
-    });
 
+QFrame*
+buildSeparator( const QString& color )
+{
+    auto* line = new QFrame();
+    line->setFrameShape( QFrame::HLine );
+    line->setFrameShadow( QFrame::Plain );
+    line->setFixedHeight( 1 );
+    line->setStyleSheet( QString( "background-color: %1; border: none;" ).arg( color ) );
+    return line;
+}
+
+}  // namespace
+
+WelcomeWindow::WelcomeWindow( QWidget* parent )
+    : QMainWindow( parent )
+    , calamaresTimer( std::make_unique< QTimer >() )
+{
     // Get system information
     desktopEnv = Extras::getDesktopEnvironment();
     isLiveISO = Extras::checkIfLiveISO();
-    
+    // A quick guess for the first paint; ThemePage reads the desktop's real theme on a worker and
+    // corrects it (systemThemeDetected) moments later.
+    isDarkTheme = ThemePage::initialDarkGuess();
+
     // Setup UI
     setupWindow();
     applyStylesheet();
     setupUI();
-    
+
+    // Size to the home page's content, then center the window on screen.
+    showPage( homePage );
+    if ( auto* screen = QApplication::primaryScreen() )
+    {
+        const auto screenGeometry = screen->geometry();
+        move( ( screenGeometry.width() - width() ) / 2, ( screenGeometry.height() - height() ) / 2 );
+    }
+
     // Setup Calamares monitoring
     setupCalamaresMonitoring();
 }
 
-void WelcomeWindow::setupWindow() {
-    setWindowTitle("ALG Welcome");
-    setFixedSize(WINDOW_WIDTH, WINDOW_HEIGHT);
-    
-    // Set window icon - try installed location first, then fall back to current directory
-    QStringList iconPaths = {
-        "/usr/share/pixmaps/welcome.png",
-        QDir::currentPath() + "/assets/welcome.png"
-    };
-    
-    for (const QString &iconPath : iconPaths) {
-        if (QFile::exists(iconPath)) {
-            setWindowIcon(QIcon(iconPath));
-            break;
-        }
+void
+WelcomeWindow::setupWindow()
+{
+    setWindowTitle( "Archer" );
+    // Only the width is fixed here: the height follows the content (see fitHeightToContent()), and
+    // the layout's own minimum height keeps the current page from being squashed.
+    setMinimumWidth( WINDOW_WIDTH );
+    resize( WINDOW_WIDTH, height() );
+
+    // The installed icon theme wins (it may carry a sharper or themed icon); the bundled copy is the
+    // fallback, e.g. when running from the build tree.
+    setWindowIcon( QIcon::fromTheme( "archer", QIcon( ":/assets/archer.png" ) ) );
+}
+
+void
+WelcomeWindow::applyStylesheet()
+{
+    // Compiled in as a Qt resource (see CMakeLists.txt), so it can't be missing at run time.
+    const QString qssPath = ":/styles.qss";
+
+    QFile file( qssPath );
+    if ( file.open( QFile::ReadOnly | QFile::Text ) )
+    {
+        QString styleSheet = QString::fromUtf8( file.readAll() );
+        file.close();
+
+        // styles.qss is a template: substitute the handful of @TOKEN@ color placeholders for the
+        // system's current light/dark state (see src/dialogs/AppPalette.h) - everything else in
+        // the file is the same regardless of theme.
+        const auto& palette = AppPalette::forSystem( isDarkTheme );
+        const QString btnBg = isDarkTheme ? "#2a2a2a" : "#ffffff";
+        const QString btnText = isDarkTheme ? "#ffffff" : "#2b2e33";
+        const QString btnBorder = isDarkTheme ? "#444444" : "#d0d3d8";
+        const QString btnHoverBg = isDarkTheme ? "#3a3a3a" : "#f0f2f4";
+        const QString btnHoverBorder = isDarkTheme ? "#555555" : "#c3c7cc";
+        const QString btnPressedBg = isDarkTheme ? "#1a1a1a" : "#e4e7ea";
+        const QString btnPressedBorder = isDarkTheme ? "#333333" : "#b5b9bf";
+        const QString btnDisabledBg = isDarkTheme ? "#3a3a3a" : "#f0f2f4";
+        const QString btnDisabledText = isDarkTheme ? "#888888" : "#a3a8ad";
+        const QString btnDisabledBorder = isDarkTheme ? "#4a4a4a" : "#dde0e4";
+        const QString logViewBg = isDarkTheme ? "#24262b" : "#ffffff";
+        const QString logViewText = isDarkTheme ? "#8a9099" : palette.cardText;
+        const QString toastBg = isDarkTheme ? "#3a3d42" : palette.chromeBg;
+        const QString toastText = isDarkTheme ? "#eef0f2" : palette.chromeText;
+        const QString alternateBase = isDarkTheme ? "#32353b" : "#f5f5f7";
+        const QString controlBorder = isDarkTheme ? "#44484f" : "#cccfd4";
+        const QString controlHoverBorder = isDarkTheme ? "#666b73" : "#999999";
+        const QString controlMuted = isDarkTheme ? "#5a5e65" : "#cccccc";
+        const QString controlHoverBg = isDarkTheme ? "#3a3d42" : "#e0e0e0";
+
+        // GNOME can change GTK's color scheme without changing Qt's native palette. Set the
+        // application palette explicitly so the app follows the ThemeManager result.
+        QPalette applicationPalette = QApplication::palette();
+        applicationPalette.setColor( QPalette::Window, QColor( palette.pageBg ) );
+        applicationPalette.setColor( QPalette::WindowText, QColor( palette.primaryText ) );
+        applicationPalette.setColor( QPalette::Base, QColor( palette.pageBg ) );
+        applicationPalette.setColor( QPalette::AlternateBase, QColor( alternateBase ) );
+        applicationPalette.setColor( QPalette::Text, QColor( palette.primaryText ) );
+        applicationPalette.setColor( QPalette::Button, QColor( btnBg ) );
+        applicationPalette.setColor( QPalette::ButtonText, QColor( btnText ) );
+        applicationPalette.setColor( QPalette::Highlight, QColor( "#3d7eff" ) );
+        applicationPalette.setColor( QPalette::HighlightedText, QColor( "#ffffff" ) );
+        QApplication::setPalette( applicationPalette );
+
+        styleSheet.replace( "@btnBg@", btnBg );
+        styleSheet.replace( "@btnText@", btnText );
+        styleSheet.replace( "@btnBorder@", btnBorder );
+        styleSheet.replace( "@btnHoverBg@", btnHoverBg );
+        styleSheet.replace( "@btnHoverBorder@", btnHoverBorder );
+        styleSheet.replace( "@btnPressedBg@", btnPressedBg );
+        styleSheet.replace( "@btnPressedBorder@", btnPressedBorder );
+        styleSheet.replace( "@btnDisabledBg@", btnDisabledBg );
+        styleSheet.replace( "@btnDisabledText@", btnDisabledText );
+        styleSheet.replace( "@btnDisabledBorder@", btnDisabledBorder );
+        styleSheet.replace( "@subtitleText@", palette.mutedText );
+        styleSheet.replace( "@sectionLabelText@", palette.accentText );
+        styleSheet.replace( "@logToggleText@", palette.mutedText );
+        styleSheet.replace( "@logViewBg@", logViewBg );
+        styleSheet.replace( "@logViewBorder@", palette.dividerColor );
+        styleSheet.replace( "@logViewText@", logViewText );
+        styleSheet.replace( "@toastBg@", toastBg );
+        styleSheet.replace( "@toastText@", toastText );
+        styleSheet.replace( "@pageBg@", palette.pageBg );
+        styleSheet.replace( "@primaryText@", palette.primaryText );
+        styleSheet.replace( "@alternateBase@", alternateBase );
+        styleSheet.replace( "@controlBorder@", controlBorder );
+        styleSheet.replace( "@controlHoverBorder@", controlHoverBorder );
+        styleSheet.replace( "@controlMuted@", controlMuted );
+        styleSheet.replace( "@controlHoverBg@", controlHoverBg );
+
+        setStyleSheet( styleSheet );
+        spdlog::debug( "Loaded stylesheet from: {}", qssPath.toStdString() );
+        return;
     }
-    
-    // Center window on screen
-    if (auto *screen = QApplication::primaryScreen()) {
-        const auto screenGeometry = screen->geometry();
-        const int x = (screenGeometry.width() - WINDOW_WIDTH) / 2;
-        const int y = (screenGeometry.height() - WINDOW_HEIGHT) / 2;
-        move(x, y);
+
+    spdlog::warn( "Could not load the stylesheet resource {}", qssPath.toStdString() );
+}
+
+void
+WelcomeWindow::setupUI()
+{
+    pages = new QStackedWidget( this );
+    setCentralWidget( pages );
+
+    homePage = buildHomePage();
+    pages->addWidget( homePage );
+
+    mirrorlistPage = new MirrorlistPage( isDarkTheme, this );
+    connect( mirrorlistPage, &MirrorlistPage::backRequested, this, &WelcomeWindow::goHome );
+    connect( mirrorlistPage, &MirrorlistPage::toastRequested, this, &WelcomeWindow::showToast );
+    connect( mirrorlistPage, &MirrorlistPage::updateFinished, this, &WelcomeWindow::quitIfPendingAndIdle );
+    pages->addWidget( mirrorlistPage );
+
+    themePage = new ThemePage( desktopEnv, isDarkTheme, this );
+    connect( themePage, &ThemePage::backRequested, this, &WelcomeWindow::goHome );
+    connect( themePage, &ThemePage::toastRequested, this, &WelcomeWindow::showToast );
+    connect( themePage, &ThemePage::systemThemeDetected, this, &WelcomeWindow::applySystemTheme );
+    pages->addWidget( themePage );
+
+    aboutPage = new AboutPage( isDarkTheme, this );
+    connect( aboutPage, &AboutPage::backRequested, this, &WelcomeWindow::goHome );
+    connect( aboutPage, &AboutPage::toastRequested, this, &WelcomeWindow::showToast );
+    pages->addWidget( aboutPage );
+
+    // Floating toast, overlaid on the whole window rather than the current page so it survives
+    // navigation between pages.
+    toastLabel = new QLabel( this );
+    toastLabel->setTextFormat( Qt::PlainText );
+    toastLabel->setObjectName( "toast" );
+    toastLabel->hide();
+    toastLabel->setAttribute( Qt::WA_TransparentForMouseEvents );
+
+    toastTimer = new QTimer( this );
+    toastTimer->setSingleShot( true );
+    connect( toastTimer, &QTimer::timeout, toastLabel, &QLabel::hide );
+
+    updatesRunner = new Updates::Runner( this );
+    connect( updatesRunner, &Updates::Runner::lineOutput, this, &WelcomeWindow::onUpdatesLineOutput );
+    connect( updatesRunner, &Updates::Runner::finished, this, &WelcomeWindow::onUpdatesFinished );
+}
+
+QWidget*
+WelcomeWindow::buildHomePage()
+{
+    auto* homePage = new QWidget();
+
+    auto* mainLayout = new QVBoxLayout( homePage );
+    mainLayout->setSpacing( 10 );
+    mainLayout->setContentsMargins( 20, 12, 20, 12 );
+
+    const QString dividerColor = AppPalette::forSystem( isDarkTheme ).dividerColor;
+
+    addHeader( mainLayout );
+    headerSeparator = buildSeparator( dividerColor );
+    mainLayout->addWidget( headerSeparator );
+    addBasicUtilitiesSection( mainLayout );
+    addProjectInformationSection( mainLayout );
+    logSeparator = buildSeparator( dividerColor );
+    mainLayout->addWidget( logSeparator );
+    addLogSection( mainLayout );
+    // Extra height (a window the user made taller) goes below the log section, so "View Logs"
+    // always sits directly under the buttons.
+    mainLayout->addStretch( 1 );
+
+    return homePage;
+}
+
+void
+WelcomeWindow::addHeader( QVBoxLayout* layout )
+{
+    auto* headerLayout = new QHBoxLayout();
+    headerLayout->setSpacing( 12 );
+
+    // Logo, from the compiled-in resources.
+    const QPixmap pixmap( ":/assets/archer.png" );
+    if ( !pixmap.isNull() )
+    {
+        auto* logoLabel = new QLabel();
+        auto scaledPixmap = pixmap.scaled( LOGO_SIZE, LOGO_SIZE, Qt::KeepAspectRatio, Qt::SmoothTransformation );
+        logoLabel->setPixmap( scaledPixmap );
+        headerLayout->addWidget( logoLabel );
     }
+
+    auto* titleBox = new QVBoxLayout();
+    titleBox->setSpacing( 0 );
+
+    auto* titleLabel = new QLabel( "Archer" );
+    titleLabel->setObjectName( "header" );
+    titleBox->addWidget( titleLabel );
+
+    auto* subtitleLabel = new QLabel( "Welcome & onboarding for ALG" );
+    subtitleLabel->setObjectName( "subtitle" );
+    titleBox->addWidget( subtitleLabel );
+
+    headerLayout->addLayout( titleBox, 1 );
+
+    autostartSwitch = new QCheckBox( "AutoStart" );
+    autostartSwitch->setFocusPolicy( Qt::NoFocus );
+    autostartSwitch->setChecked( Autostart::isAutostartEnabled() );
+    connect( autostartSwitch, &QCheckBox::toggled, this, &WelcomeWindow::onAutostartToggled );
+    headerLayout->addWidget( autostartSwitch );
+
+    layout->addLayout( headerLayout );
 }
 
-void WelcomeWindow::applyStylesheet() {
-    // Try installed location first, then fall back to current directory
-    QStringList paths = {
-        "/usr/share/alg-welcome/styles.qss",
-        QDir::currentPath() + "/styles.qss"
-    };
-    
-    for (const QString &qssPath : paths) {
-        QFile file(qssPath);
-        if (file.open(QFile::ReadOnly | QFile::Text)) {
-            const QString styleSheet = QString::fromUtf8(file.readAll());
-            setStyleSheet(styleSheet);
-            file.close();
-            Logger::info("Loaded stylesheet from: " + qssPath);
-            return;
-        }
+void
+WelcomeWindow::addBasicUtilitiesSection( QVBoxLayout* layout )
+{
+    auto* sectionLabel = new QLabel( "Basic Utilities" );
+    sectionLabel->setObjectName( "sectionLabel" );
+    sectionLabel->setAlignment( Qt::AlignCenter );
+    layout->addWidget( sectionLabel );
+
+    auto* grid = new QGridLayout();
+    grid->setSpacing( 10 );
+
+    // Row 0 - differs based on whether it's Live ISO
+    if ( isLiveISO )
+    {
+        installButton = createButtonWithIcon( "Install ALG ", "system-software-install", false );
+        connect( installButton, &QPushButton::clicked, this, &WelcomeWindow::onInstallAlg );
+        grid->addWidget( installButton, 0, 0 );
     }
-    
-    Logger::warning("Could not load stylesheet from any location");
-}
-
-void WelcomeWindow::setupUI() {
-    auto *centralWidget = new QWidget(this);
-    setCentralWidget(centralWidget);
-    
-    auto *mainLayout = new QVBoxLayout(centralWidget);
-    mainLayout->setSpacing(10);
-    mainLayout->setContentsMargins(20, 10, 20, 10);
-    
-    // Add sections
-    addHeader(mainLayout);
-    addInstallSetupSection(mainLayout);
-    addSocialMediaSection(mainLayout);
-    addMoreOptionsSection(mainLayout);
-    addAboutUsSection(mainLayout);
-}
-
-void WelcomeWindow::addHeader(QVBoxLayout *layout) {
-    auto *headerLayout = new QHBoxLayout();
-    headerLayout->setSpacing(10);
-    
-    // Logo - try installed location first, then fall back to current directory
-    QStringList logoPaths = {
-        "/usr/share/pixmaps/welcome.png",
-        QDir::currentPath() + "/assets/welcome.png"
-    };
-    
-    for (const QString &logoPath : logoPaths) {
-        if (QFile::exists(logoPath)) {
-            auto *logoLabel = new QLabel();
-            QPixmap pixmap(logoPath);
-            auto scaledPixmap = pixmap.scaled(LOGO_SIZE, LOGO_SIZE, 
-                                              Qt::KeepAspectRatio, 
-                                              Qt::SmoothTransformation);
-            logoLabel->setPixmap(scaledPixmap);
-            headerLayout->addWidget(logoLabel);
-            break;
-        }
+    else
+    {
+        auto* appStoreBtn = createButtonWithIcon( "Launch App Store ", "system-software-install", false );
+        connect( appStoreBtn, &QPushButton::clicked, this, &WelcomeWindow::onLaunchAppStore );
+        grid->addWidget( appStoreBtn, 0, 0 );
     }
-    
-    // Welcome text
-    auto *welcomeLabel = new QLabel("Welcome to ALG!");
-    welcomeLabel->setObjectName("header");
-    welcomeLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    headerLayout->addWidget(welcomeLabel, 1);
-    
-    layout->addLayout(headerLayout);
+
+    auto* resolutionBtn = createButtonWithIcon( "Screen Resolution ", "video-display", false );
+    connect( resolutionBtn, &QPushButton::clicked, this, &WelcomeWindow::onScreenResolution );
+    grid->addWidget( resolutionBtn, 0, 1 );
+
+    // Row 1
+    syncRepositoriesButton = createButtonWithIcon( "Refresh && Update ", "package-x-generic", false );
+    connect( syncRepositoriesButton, &QPushButton::clicked, this, &WelcomeWindow::onSyncRepositories );
+    grid->addWidget( syncRepositoriesButton, 1, 0 );
+
+    updateSystemButton = createButtonWithIcon( "Update System ", "system-software-update", false );
+    connect( updateSystemButton, &QPushButton::clicked, this, &WelcomeWindow::onUpdateSystem );
+    grid->addWidget( updateSystemButton, 1, 1 );
+
+    // Row 2
+    auto* themeBtn = createButtonWithIcon( "Set System Theme ", "preferences-desktop-theme", false );
+    connect( themeBtn, &QPushButton::clicked, this, &WelcomeWindow::goTheme );
+    grid->addWidget( themeBtn, 2, 0 );
+
+    auto* mirrorlistBtn = createButtonWithIcon( "Update Mirrorlist ", "view-refresh", false );
+    connect( mirrorlistBtn, &QPushButton::clicked, this, &WelcomeWindow::goMirrorlist );
+    grid->addWidget( mirrorlistBtn, 2, 1 );
+
+    layout->addLayout( grid );
 }
 
-void WelcomeWindow::addInstallSetupSection(QVBoxLayout *layout) {
-    auto *sectionLabel = new QLabel("Install & Setup");
-    sectionLabel->setAlignment(Qt::AlignCenter);
-    layout->addWidget(sectionLabel);
-    
-    auto *grid = new QGridLayout();
-    grid->setSpacing(10);
-    
-    // Define buttons based on whether it's Live ISO
-    if (isLiveISO) {
-        // Row 0
-        installButton = createButtonWithIcon("Install ALG ", "system-software-install", false);
-        connect(installButton, &QPushButton::clicked, this, &WelcomeWindow::onInstallAlg);
-        grid->addWidget(installButton, 0, 0);
-        
-        auto *resolutionBtn = createButtonWithIcon("Screen Resolution ", "video-display", false);
-        connect(resolutionBtn, &QPushButton::clicked, this, &WelcomeWindow::onScreenResolution);
-        grid->addWidget(resolutionBtn, 0, 1);
-        
-        // Row 1
-        updateSystemButton = createButtonWithIcon("Update System ", "system-software-update", false);
-        connect(updateSystemButton, &QPushButton::clicked, this, &WelcomeWindow::onUpdateSystem);
-        grid->addWidget(updateSystemButton, 1, 0);
-        
-        updateMirrorlistButton = createButtonWithIcon("Update Mirrorlist ", "view-refresh", false);
-        connect(updateMirrorlistButton, &QPushButton::clicked, this, &WelcomeWindow::onUpdateMirrorlist);
-        grid->addWidget(updateMirrorlistButton, 1, 1);
-    } else {
-        // Row 0
-        auto *appStoreBtn = createButtonWithIcon("Launch App Store ", "system-software-install", false);
-        connect(appStoreBtn, &QPushButton::clicked, this, &WelcomeWindow::onLaunchAppStore);
-        grid->addWidget(appStoreBtn, 0, 0);
-        
-        auto *resolutionBtn = createButtonWithIcon("Screen Resolution ", "video-display", false);
-        connect(resolutionBtn, &QPushButton::clicked, this, &WelcomeWindow::onScreenResolution);
-        grid->addWidget(resolutionBtn, 0, 1);
-        
-        // Row 1
-        updateSystemButton = createButtonWithIcon("Update System ", "system-software-update", false);
-        connect(updateSystemButton, &QPushButton::clicked, this, &WelcomeWindow::onUpdateSystem);
-        grid->addWidget(updateSystemButton, 1, 0);
-        
-        updateMirrorlistButton = createButtonWithIcon("Update Mirrorlist ", "view-refresh", false);
-        connect(updateMirrorlistButton, &QPushButton::clicked, this, &WelcomeWindow::onUpdateMirrorlist);
-        grid->addWidget(updateMirrorlistButton, 1, 1);
-    }
-    
-    layout->addLayout(grid);
-    layout->addStretch();
+void
+WelcomeWindow::addProjectInformationSection( QVBoxLayout* layout )
+{
+    auto* sectionLabel = new QLabel( "Project Information" );
+    sectionLabel->setObjectName( "sectionLabel" );
+    sectionLabel->setAlignment( Qt::AlignCenter );
+    layout->addWidget( sectionLabel );
+
+    auto* grid = new QGridLayout();
+    grid->setSpacing( 10 );
+
+    auto* websiteBtn = createButtonWithIcon( "Website ", "applications-internet", false );
+    connect( websiteBtn, &QPushButton::clicked, this, &WelcomeWindow::onWebsite );
+    grid->addWidget( websiteBtn, 0, 0 );
+
+    auto* githubBtn = createButtonWithIcon( "GitHub  ", ":/assets/github.svg", true );
+    connect( githubBtn, &QPushButton::clicked, this, &WelcomeWindow::onGithub );
+    grid->addWidget( githubBtn, 0, 1 );
+
+    auto* discordBtn = createButtonWithIcon( "Discord ", ":/assets/discord.svg", true );
+    connect( discordBtn, &QPushButton::clicked, this, &WelcomeWindow::onDiscord );
+    grid->addWidget( discordBtn, 1, 0 );
+
+    auto* aboutBtn = createButtonWithIcon( "About Archer ", "help-about", false );
+    connect( aboutBtn, &QPushButton::clicked, this, &WelcomeWindow::goAbout );
+    grid->addWidget( aboutBtn, 1, 1 );
+
+    layout->addLayout( grid );
 }
 
-void WelcomeWindow::addSocialMediaSection(QVBoxLayout *layout) {
-    auto *sectionLabel = new QLabel("Social Media Links");
-    sectionLabel->setAlignment(Qt::AlignCenter);
-    layout->addWidget(sectionLabel);
-    
-    auto *grid = new QGridLayout();
-    grid->setSpacing(10);
-    
-    // GitHub button
-    auto *githubBtn = createButtonWithIcon("GitHub  ", "assets/github.svg", true);
-    connect(githubBtn, &QPushButton::clicked, []() {
-        Extras::openUrl("https://github.com/arch-linux-gui");
-    });
-    grid->addWidget(githubBtn, 0, 0);
-    
-    // Discord button
-    auto *discordBtn = createButtonWithIcon("Discord ", "assets/discord.svg", true);
-    connect(discordBtn, &QPushButton::clicked, []() {
-        Extras::openUrl("https://discord.gg/NgAFEw9Tkf");
-    });
-    grid->addWidget(discordBtn, 0, 1);
-    
-    layout->addLayout(grid);
+void
+WelcomeWindow::addLogSection( QVBoxLayout* layout )
+{
+    // Expanding the log grows the window by LOG_VIEW_HEIGHT rather than taking space from the
+    // button grids above it (see toggleLogSection()). A nested layout rather than a container
+    // widget, so a change in here (the log shown, the toggle's text) reaches the home page's size
+    // hint immediately instead of on the next event-loop pass.
+    auto* containerLayout = new QVBoxLayout();
+    containerLayout->setSpacing( 6 );
+
+    logToggleButton = new QPushButton( QString::fromUtf8( "\xE2\x80\xBA View Logs" ) );
+    logToggleButton->setObjectName( "logToggleButton" );
+    logToggleButton->setFlat( true );
+    logToggleButton->setCursor( Qt::PointingHandCursor );
+    logToggleButton->setFocusPolicy( Qt::NoFocus );
+    connect( logToggleButton, &QPushButton::clicked, this, &WelcomeWindow::toggleLogSection );
+    containerLayout->addWidget( logToggleButton );
+
+    logView = new QPlainTextEdit();
+    logView->setObjectName( "logView" );
+    logView->setReadOnly( true );
+    logView->setPlaceholderText( "No activity yet." );
+    logView->setFixedHeight( LOG_VIEW_HEIGHT );
+    logView->hide();
+    containerLayout->addWidget( logView );
+
+    layout->addLayout( containerLayout );
 }
 
-void WelcomeWindow::addMoreOptionsSection(QVBoxLayout *layout) {
-    auto *sectionLabel = new QLabel("More Options");
-    sectionLabel->setAlignment(Qt::AlignCenter);
-    layout->addWidget(sectionLabel);
-    
-    auto *hbox = new QHBoxLayout();
-    hbox->setSpacing(10);
-    
-    // Autostart toggle
-    auto *autostartWidget = createSwitchWithLabel("AutoStart:", &autostartSwitch);
-    autostartSwitch->setChecked(Autostart::checkFileExists());
-    connect(autostartSwitch, &QCheckBox::toggled, this, &WelcomeWindow::onAutostartToggled);
-    hbox->addWidget(autostartWidget);
-    
-    // Dark theme toggle
-    auto *darkthemeWidget = createSwitchWithLabel("Dark Theme:", &themeSwitch);
-    const auto currentTheme = Themes::getCurrentTheme(desktopEnv);
-    themeSwitch->setChecked(Themes::isDarkTheme(currentTheme));
-    connect(themeSwitch, &QCheckBox::toggled, this, &WelcomeWindow::onThemeToggled);
-    hbox->addWidget(darkthemeWidget);
-    
-    layout->addLayout(hbox);
-}
+QPushButton*
+WelcomeWindow::createButtonWithIcon( const QString& label, const QString& iconName, bool fromFile )
+{
+    auto* button = new QPushButton( label );
+    button->setFocusPolicy( Qt::NoFocus );
 
-void WelcomeWindow::addAboutUsSection(QVBoxLayout *layout) {
-    auto *aboutButton = new QPushButton("About Us");
-    aboutButton->setFocusPolicy(Qt::NoFocus);
-    connect(aboutButton, &QPushButton::clicked, this, &WelcomeWindow::onAboutUs);
-    layout->addWidget(aboutButton);
-}
-
-QPushButton* WelcomeWindow::createButtonWithIcon(const QString &label, 
-                                                  const QString &iconName, 
-                                                  bool fromFile) {
-    auto *button = new QPushButton(label);
-    button->setFocusPolicy(Qt::NoFocus);
-    
     // Set icon
-    if (fromFile) {
-        // Use search path prefix if iconName doesn't already have it
-        QString iconPath = iconName;
-        if (!iconPath.startsWith("assets:")) {
-            // Strip leading 'assets/' if present since we use the 'assets:' search path
-            if (iconPath.startsWith("assets/")) {
-                iconPath = "assets:" + iconPath.mid(7);
-            } else {
-                iconPath = "assets:" + iconPath;
-            }
+    if ( fromFile )
+    {
+        // iconName is a Qt resource path, e.g. ":/assets/github.svg".
+        if ( QFile::exists( iconName ) )
+        {
+            button->setIcon( QIcon( iconName ) );
+            button->setIconSize( QSize( ICON_SIZE, ICON_SIZE ) );
         }
-
-        if (QFile::exists(iconPath)) {
-            button->setIcon(QIcon(iconPath));
-            button->setIconSize(QSize(ICON_SIZE, ICON_SIZE));
-        }
-    } else {
-        // Use system theme icon
-        button->setIcon(QIcon::fromTheme(iconName));
-        button->setIconSize(QSize(ICON_SIZE, ICON_SIZE));
     }
-    
-    button->setLayoutDirection(Qt::RightToLeft); // Icon on right
+    else
+    {
+        // Use system theme icon
+        button->setIcon( QIcon::fromTheme( iconName ) );
+        button->setIconSize( QSize( ICON_SIZE, ICON_SIZE ) );
+    }
+
+    button->setLayoutDirection( Qt::RightToLeft );  // Icon on right
     return button;
 }
 
-QWidget* WelcomeWindow::createSwitchWithLabel(const QString &labelText, 
-                                               QCheckBox **switchOut) {
-    auto *widget = new QWidget();
-    auto *layout = new QHBoxLayout(widget);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(5);
-    
-    auto *label = new QLabel(labelText);
-    auto *checkbox = new QCheckBox();
-    checkbox->setFocusPolicy(Qt::NoFocus);
-    
-    layout->addWidget(label);
-    layout->addStretch();
-    layout->addWidget(checkbox);
-    
-    *switchOut = checkbox;
-    return widget;
+void
+WelcomeWindow::showPage( QWidget* page )
+{
+    const bool autoFit = shouldAutoFitHeight();
+
+    pages->setCurrentWidget( page );
+    for ( int i = 0; i < pages->count(); ++i )
+    {
+        auto* candidate = pages->widget( i );
+        const auto policy = candidate == page ? QSizePolicy::Preferred : QSizePolicy::Ignored;
+        candidate->setSizePolicy( policy, policy );
+    }
+
+    fitHeightToContent( autoFit );
 }
 
-void WelcomeWindow::setupCalamaresMonitoring() {
-    if (!isLiveISO || !installButton) {
+bool
+WelcomeWindow::shouldAutoFitHeight() const
+{
+    if ( isMaximized() || isFullScreen() )
+    {
+        return false;
+    }
+    // A height at the layout's minimum wasn't the user's choice either: the layout grew the window
+    // because the page's content did (e.g. ThemePage's confirmation bar appearing).
+    return autoFittedHeight < 0 || height() == autoFittedHeight || height() == minimumHeight();
+}
+
+void
+WelcomeWindow::fitHeightToContent( bool autoFit )
+{
+    // Size hints are only accurate once the stylesheet has polished every child. The layouts must
+    // pick up the change (log shown/hidden, new size policies) now rather than on the next
+    // event-loop pass: the pages' own first, since activating a layout is what refreshes its
+    // nested layouts' cached hints, then the window's, so its minimum size is current before
+    // resize() is clamped against it.
+    ensurePolished();
+    for ( QWidget* page : { homePage, pages->currentWidget() } )
+    {
+        if ( page->layout() )
+        {
+            page->layout()->activate();
+        }
+    }
+    pages->updateGeometry();
+    layout()->activate();
+
+    if ( !autoFit )
+    {
         return;
     }
-    
+
+    const int contentHeight = std::max( homePage->sizeHint().height(), pages->currentWidget()->sizeHint().height() );
+    resize( width(), std::max( contentHeight, minimumHeight() ) );
+    autoFittedHeight = height();
+}
+
+void
+WelcomeWindow::goHome()
+{
+    showPage( homePage );
+}
+
+void
+WelcomeWindow::goMirrorlist()
+{
+    mirrorlistPage->resetToConfig();
+    showPage( mirrorlistPage );
+}
+
+void
+WelcomeWindow::goTheme()
+{
+    showPage( themePage );
+}
+
+void
+WelcomeWindow::goAbout()
+{
+    showPage( aboutPage );
+}
+
+void
+WelcomeWindow::appendActivityLog( const QString& message )
+{
+    const QString timestamp = QTime::currentTime().toString( "HH:mm:ss" );
+    logView->appendPlainText( QString( "%1  %2" ).arg( timestamp, message ) );
+}
+
+void
+WelcomeWindow::toggleLogSection()
+{
+    const bool autoFit = shouldAutoFitHeight();
+
+    logExpanded = !logExpanded;
+    logView->setVisible( logExpanded );
+    logToggleButton->setText( QString::fromUtf8( logExpanded ? "\xE2\x8C\xA5 View Logs" : "\xE2\x80\xBA View Logs" ) );
+
+    // Grow the window by the log's height on expand, shrink it back on collapse.
+    fitHeightToContent( autoFit );
+}
+
+void
+WelcomeWindow::applySystemTheme( bool dark )
+{
+    if ( dark == isDarkTheme )
+    {
+        return;
+    }
+    isDarkTheme = dark;
+
+    applyStylesheet();
+
+    const QString dividerColor = AppPalette::forSystem( isDarkTheme ).dividerColor;
+    const QString dividerStyle = QString( "background-color: %1; border: none;" ).arg( dividerColor );
+    if ( headerSeparator )
+    {
+        headerSeparator->setStyleSheet( dividerStyle );
+    }
+    if ( logSeparator )
+    {
+        logSeparator->setStyleSheet( dividerStyle );
+    }
+
+    if ( mirrorlistPage )
+    {
+        mirrorlistPage->applyTheme( isDarkTheme );
+    }
+    if ( themePage )
+    {
+        themePage->applyTheme( isDarkTheme );
+    }
+    if ( aboutPage )
+    {
+        aboutPage->applyTheme( isDarkTheme );
+    }
+}
+
+void
+WelcomeWindow::showToast( const QString& message )
+{
+    toastLabel->setText( message );
+    toastLabel->adjustSize();
+    positionToast();
+    toastLabel->raise();
+    toastLabel->show();
+    toastTimer->start( TOAST_DURATION_MS );
+}
+
+void
+WelcomeWindow::positionToast()
+{
+    if ( !toastLabel )
+    {
+        return;
+    }
+    const int x = ( width() - toastLabel->width() ) / 2;
+    const int y = height() - toastLabel->height() - 20;
+    toastLabel->move( x, y );
+}
+
+void
+WelcomeWindow::resizeEvent( QResizeEvent* event )
+{
+    QMainWindow::resizeEvent( event );
+    if ( toastLabel && toastLabel->isVisible() )
+    {
+        positionToast();
+    }
+}
+
+void
+WelcomeWindow::setupCalamaresMonitoring()
+{
+    if ( !isLiveISO || !installButton )
+    {
+        return;
+    }
+
     // Create timer to check Calamares status every 2 seconds
-    connect(calamaresTimer.get(), &QTimer::timeout, 
-            this, &WelcomeWindow::checkCalamaresStatus);
-    calamaresTimer->start(2000); // Check every 2 seconds
-    
+    connect( calamaresTimer.get(), &QTimer::timeout, this, &WelcomeWindow::checkCalamaresStatus );
+    calamaresTimer->start( 2000 );  // Check every 2 seconds
+
     // Initial check
     checkCalamaresStatus();
 }
 
-void WelcomeWindow::checkCalamaresStatus() {
-    if (!installButton) {
+void
+WelcomeWindow::checkCalamaresStatus()
+{
+    if ( !installButton )
+    {
         return;
     }
-    
+
     const bool isRunning = Extras::isCalamaresRunning();
-    
-    installButton->setEnabled(!isRunning);
-    if (isRunning) {
-        installButton->setText("Installing... ");
-    } else {
-        installButton->setText("Install ALG ");
+
+    installButton->setEnabled( !isRunning );
+    if ( isRunning )
+    {
+        installButton->setText( "Installing... " );
+    }
+    else
+    {
+        installButton->setText( "Install ALG " );
     }
 }
 
 // Slots
-void WelcomeWindow::onInstallAlg() {
-    Extras::runCalamaresIfLiveISO(isLiveISO);
+void
+WelcomeWindow::onInstallAlg()
+{
+    if ( !Extras::runCalamaresIfLiveISO( isLiveISO ) )
+    {
+        showToast( tr( "Could not launch the installer" ) );
+        checkCalamaresStatus();
+        return;
+    }
+    showToast( tr( "Launching installer..." ) );
+    checkCalamaresStatus();
 }
 
-void WelcomeWindow::onScreenResolution() {
-    Resolution::screenResolution(desktopEnv);
+void
+WelcomeWindow::onScreenResolution()
+{
+    Resolution::screenResolution( desktopEnv );
+    showToast( "Opening resolution settings..." );
 }
 
-void WelcomeWindow::onUpdateSystem() {
-    Updates::updateSystem(desktopEnv);
+void
+WelcomeWindow::startUpdatesOperation( const QString& label, const QStringList& pacmanArgs )
+{
+    if ( updatesRunner->isRunning() || mirrorlistPage->isUpdating() )
+    {
+        showToast( tr( "An update is already running" ) );
+        return;
+    }
+
+    if ( !updatesRunner->start( pacmanArgs ) )
+    {
+        return;
+    }
+    currentUpdatesOperationLabel = label;
+
+    if ( updateSystemButton )
+    {
+        updateSystemButton->setEnabled( false );
+    }
+    if ( syncRepositoriesButton )
+    {
+        syncRepositoriesButton->setEnabled( false );
+    }
+
+    // Surface live output as it streams in rather than making the user click to find it.
+    if ( !logExpanded )
+    {
+        toggleLogSection();
+    }
+
+    appendActivityLog( tr( "%1 started." ).arg( label ) );
+    showToast( tr( "%1..." ).arg( label ) );
 }
 
-void WelcomeWindow::onUpdateMirrorlist() {
-    if (!mirrorListDialog || !mirrorListDialog->isVisible()) {
-        mirrorListDialog = new MirrorListDialog(this);
-        
-        // Disable buttons when dialog opens
-        if (updateSystemButton) {
-            updateSystemButton->setEnabled(false);
-        }
-        if (updateMirrorlistButton) {
-            updateMirrorlistButton->setEnabled(false);
-        }
-        
-        // Re-enable buttons when dialog closes
-        connect(mirrorListDialog, &QDialog::finished, 
-                this, &WelcomeWindow::onMirrorlistDialogClosed);
-        
-        mirrorListDialog->show();
-    } else {
-        mirrorListDialog->activateWindow();
-        mirrorListDialog->raise();
+void
+WelcomeWindow::onUpdateSystem()
+{
+    startUpdatesOperation( tr( "System update" ), Updates::updateArgs() );
+}
+
+void
+WelcomeWindow::onSyncRepositories()
+{
+    startUpdatesOperation( tr( "Forced refresh and update" ), Updates::syncArgs() );
+}
+
+void
+WelcomeWindow::onUpdatesLineOutput( const QString& line )
+{
+    appendActivityLog( line );
+}
+
+void
+WelcomeWindow::onUpdatesFinished( const ProcessRunner::Result& result )
+{
+    if ( updateSystemButton )
+    {
+        updateSystemButton->setEnabled( true );
+    }
+    if ( syncRepositoriesButton )
+    {
+        syncRepositoriesButton->setEnabled( true );
+    }
+
+    const QString summary = tr( "%1 %2." ).arg( currentUpdatesOperationLabel, ProcessRunner::describe( result ) );
+    appendActivityLog( summary );
+    if ( result.outcome == ProcessRunner::Outcome::Success )
+    {
+        showToast( tr( "%1 complete" ).arg( currentUpdatesOperationLabel ) );
+    }
+    else
+    {
+        spdlog::error( "{}", summary.toStdString() );
+        showToast( summary );
+    }
+
+    quitIfPendingAndIdle();
+}
+
+void
+WelcomeWindow::closeEvent( QCloseEvent* event )
+{
+    if ( !updatesRunner->isRunning() && !mirrorlistPage->isUpdating() )
+    {
+        QMainWindow::closeEvent( event );
+        return;
+    }
+
+    // Keep the event loop (and with it the process's output pipe) alive until the operation ends.
+    event->ignore();
+    if ( quitWhenIdle )
+    {
+        return;
+    }
+
+    // Window-modal and asynchronous (open(), not exec()): no nested event loop.
+    auto* box = new QMessageBox( QMessageBox::Warning,
+                                 tr( "Update in progress" ),
+                                 tr( "An update is still running. Closing Archer does not stop it, and interrupting "
+                                     "pacman can leave the system broken.\n\nClose Archer by itself once the update "
+                                     "has finished?" ),
+                                 QMessageBox::Yes | QMessageBox::No,
+                                 this );
+    box->setDefaultButton( QMessageBox::No );
+    box->setAttribute( Qt::WA_DeleteOnClose );
+    connect( box,
+             &QMessageBox::finished,
+             this,
+             [ this ]( int answer )
+             {
+                 if ( answer != QMessageBox::Yes )
+                 {
+                     return;
+                 }
+                 // From now on only quitIfPendingAndIdle() ends the app; hiding the last window or
+                 // closing this box must not.
+                 quitWhenIdle = true;
+                 QApplication::setQuitOnLastWindowClosed( false );
+                 hide();
+                 quitIfPendingAndIdle();
+             } );
+    box->open();
+}
+
+void
+WelcomeWindow::quitIfPendingAndIdle()
+{
+    if ( quitWhenIdle && !updatesRunner->isRunning() && !mirrorlistPage->isUpdating() )
+    {
+        QApplication::quit();
     }
 }
 
-void WelcomeWindow::onMirrorlistDialogClosed() {
-    if (updateSystemButton) {
-        updateSystemButton->setEnabled(true);
+void
+WelcomeWindow::onLaunchAppStore()
+{
+    // Explorer, packaged as `explorer` (formerly `alg-app-store`).
+    if ( !QProcess::startDetached( "explorer", QStringList() ) )
+    {
+        showToast( "Could not launch the App Store (is explorer installed?)" );
+        return;
     }
-    if (updateMirrorlistButton) {
-        updateMirrorlistButton->setEnabled(true);
+    showToast( "Launching App Store..." );
+}
+
+void
+WelcomeWindow::onAutostartToggled( bool checked )
+{
+    if ( !Autostart::toggleAutostart( checked ) )
+    {
+        // Put the switch back without re-entering this slot.
+        const QSignalBlocker blocker( autostartSwitch );
+        autostartSwitch->setChecked( !checked );
+        showToast( checked ? "Could not enable AutoStart" : "Could not disable AutoStart" );
     }
 }
 
-void WelcomeWindow::onLaunchAppStore() {
-    QProcess::startDetached("alg-app-store", QStringList());
+void
+WelcomeWindow::onWebsite()
+{
+    Extras::openUrl( "https://www.arkalinuxgui.org" );
+    showToast( "Opening website..." );
 }
 
-void WelcomeWindow::onTutorials() {
-    Extras::openUrl("https://arkalinuxgui.org/tutorials");
+void
+WelcomeWindow::onGithub()
+{
+    Extras::openUrl( "https://github.com/arch-linux-gui" );
+    showToast( "Opening GitHub..." );
 }
 
-void WelcomeWindow::onAutostartToggled(bool checked) {
-    Autostart::toggleAutostart(checked);
-}
-
-void WelcomeWindow::onThemeToggled(bool checked) {
-    Themes::toggleTheme(checked, desktopEnv);
-}
-
-void WelcomeWindow::onAboutUs() {
-    AboutUsDialog dialog(this);
-    dialog.exec();
+void
+WelcomeWindow::onDiscord()
+{
+    Extras::openUrl( "https://discord.gg/NgAFEw9Tkf" );
+    showToast( "Opening Discord..." );
 }

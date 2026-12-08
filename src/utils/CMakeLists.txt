@@ -1,0 +1,22 @@
+target_sources(${PROJECT_NAME} PRIVATE
+    Extras.cpp
+    Extras.h
+    Autostart.cpp
+    Autostart.h
+    Themes.cpp
+    Themes.h
+    themes/kde.cpp
+    themes/kde.h
+    themes/gnome.cpp
+    themes/gnome.h
+    themes/xfce.cpp
+    themes/xfce.h
+    Resolution.cpp
+    Resolution.h
+    Updates.cpp
+    Updates.h
+    ProcessRunner.cpp
+    ProcessRunner.h
+    Logging.cpp
+    Logging.h
+)
