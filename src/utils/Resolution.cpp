@@ -13,7 +13,7 @@ commandFor( const QString& desktopEnv )
 {
     if ( desktopEnv == "xfce" )
     {
-        return { "bash", { "-c", "xfce4-display-settings" } };
+        return { "xfce4-display-settings", { } };
     }
     if ( desktopEnv == "gnome" )
     {
@@ -36,19 +36,20 @@ screenResolution( const QString& desktopEnv )
         return;
     }
 
+    QProcess process;
+    process.setProgram( command.program );
+    process.setArguments( command.arguments );
     if ( desktopEnv == "kde" )
     {
-        // Remove problematic environment variables for KDE
+        // Remove problematic environment variables for KDE. The non-static startDetached()
+        // below is what makes this environment apply; the static overload ignores it.
         auto env = QProcessEnvironment::systemEnvironment();
         env.remove( "LD_LIBRARY_PATH" );
-
-        QProcess process;
         process.setProcessEnvironment( env );
-        process.startDetached( command.program, command.arguments );
     }
-    else
+    if ( !process.startDetached() )
     {
-        QProcess::startDetached( command.program, command.arguments );
+        spdlog::error( "Could not start {}", command.program.toStdString() );
     }
 }
 
