@@ -21,10 +21,10 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
+#include <QPalette>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProcess>
-#include <QPalette>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScreen>
