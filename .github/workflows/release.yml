@@ -71,10 +71,10 @@ jobs:
         run: |
           mkdir -p release
           cp build/archer release/
-          cp styles.qss release/
-          cp -r assets release/
+          mkdir -p release/assets
+          cp assets/archer.png release/assets/
           cd release
-          tar -czf archer-linux-x86_64.tar.gz archer styles.qss assets/
+          tar -czf archer-linux-x86_64.tar.gz archer assets/archer.png
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -111,7 +111,6 @@ jobs:
             ```bash
             tar -xzf archer-linux-x86_64.tar.gz
             sudo install -Dm755 archer /usr/local/bin/archer
-            sudo install -Dm644 styles.qss /usr/local/share/archer/styles.qss
             sudo install -Dm644 assets/archer.png /usr/local/share/pixmaps/archer.png
             ```
 

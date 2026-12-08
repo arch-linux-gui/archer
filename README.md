@@ -36,8 +36,9 @@ sudo cmake --install build
 ```
 
 This installs the binary to `bin/archer`, the desktop file to `share/applications/archer.desktop`,
-the icon to `share/pixmaps/archer.png`, and the stylesheet to `share/archer/styles.qss`, relative
-to the install prefix (`/usr/local` by default).
+the icon to `share/pixmaps/archer.png` and the autostart entry to `/etc/xdg/autostart`, relative
+to the install prefix (`/usr/local` by default). The stylesheet, icons and theme previews are
+compiled into the binary as Qt resources.
 
 ### Packaging (PKGBUILD)
 
