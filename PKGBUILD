@@ -7,9 +7,10 @@ arch=('x86_64')
 url="https://github.com/arch-linux-gui/archer"
 license=('MIT')
 
-# `depends` covers only what's needed regardless of desktop environment: pkexec (mirrorlist
-# update, system update), xdg-open (social links), reflector/sudo (mirrorlist update, system
-# update), and this app's own Qt6/logging libraries. Desktop-environment-specific tools
+# `depends` covers only what's needed regardless of desktop environment: polkit (pkexec runs
+# /usr/lib/archer/archer-helper, the only thing Archer runs as root, for the system update and
+# mirrorlist buttons; the package installs its polkit action), xdg-open (social links),
+# reflector (mirrorlist update), and this app's own Qt6/logging libraries. Desktop-environment-specific tools
 # (theme switching, display settings, terminal emulators) are `optdepends` instead of
 # `depends`, since a KDE install has no use for the Xfce/GNOME tooling and vice versa, and
 # every supported ALG edition already ships its own DE's tools as part of the desktop
@@ -18,7 +19,7 @@ depends=(
     'qt6-base'
     'spdlog'
     'fmt'
-    'polkit'    # pkexec
+    'polkit'    # pkexec + org.arkalinuxgui.archer.policy
     'xdg-utils' # xdg-open
     'reflector'
     'sudo'
@@ -63,6 +64,7 @@ build() {
     cmake -B build -S "$srcdir/archer" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_INSTALL_LIBEXECDIR=lib/archer \
         -DBUILD_TESTS=ON
     cmake --build build
 }

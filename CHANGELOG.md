@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `archer-helper` (`src/helper`, plain C++20, installed to `$LIBEXECDIR/archer-helper`,
+  `/usr/lib/archer/` in the package) and its polkit action `org.arkalinuxgui.archer.run-helper`.
+  pkexec now runs only the helper, which accepts the verbs `system-update`, `refresh-update` and
+  `update-mirrorlist` with allow-listed options, refuses to run unless started by pkexec as root,
+  reports a locked pacman database, and replaces the mirrorlist atomically (keeping
+  `mirrorlist.bak`) only when reflector produced servers. Previously any argv was run as root via
+  `pkexec pacman ...` / `pkexec reflector ...`.
+- `ProcessRunner`: one asynchronous QProcess-based runner (no threads, no `waitFor*`) whose result
+  distinguishes failed start, crash, dismissed or failed authentication, locked pacman database,
+  rejected request and other failures, each with its own message in the log and toast.
+
 - Full UI redesign, built against an HTML/JS mockup produced with Claude's Design tool
   (`design/Archer.dc.html`) after an earlier dialog-based attempt at this same feature didn't look
   right. `WelcomeWindow` is now a single resizable/maximizable window (minimum width 520, height
@@ -216,6 +227,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   is reported without slowing down the plain build.
 
 ### Changed
+
+- System update and mirrorlist update run on `ProcessRunner` instead of `std::jthread` read
+  loops: a last output line without a newline is no longer lost, "completed successfully" no
+  longer appears when pkexec didn't run, and a second click on Update while reflector runs is
+  ignored instead of freezing the window. `MirrorListSignals` is gone.
+- Closing the window during an update asks first and, if confirmed, hides it and quits when the
+  update has finished, instead of cutting pacman's output pipe.
+- The installer is started with `QProcess::startDetached("/etc/calamares/launch.sh")` (no
+  `bash -c`, no detached thread); xfce4-display-settings runs without `bash -c`, and KDE's display
+  settings now really get the cleaned environment; `Extras::openUrl` opens only http/https URLs.
+- The fallback log moved from `/tmp/archer.log` to `~/.local/state/archer/archer.log`.
+- The `isProcessRunning` test no longer depends on whether some `sleep` runs on the host.
 
 - `release.yml`'s `package` job now sets the PKGBUILD's `pkgver` to the version being released
   (and checks that the release job's `v$VERSION` tag exists) before `extra-x86_64-build`. It
