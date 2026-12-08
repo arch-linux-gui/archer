@@ -69,6 +69,18 @@ qt_add_resources(${PROJECT_NAME} "app_assets"
         assets/switch_on.svg
 )
 
+# Theme page previews, served as ":/previews/<desktop>-<preset id>.png" (see ThemePreset::preview).
+# Every PNG in assets/previews/ is picked up; a preset whose file is missing keeps the drawn card.
+file(GLOB ARCHER_PREVIEW_IMAGES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/previews/*.png")
+if(ARCHER_PREVIEW_IMAGES)
+    qt_add_resources(${PROJECT_NAME} "theme_previews"
+        PREFIX "/previews"
+        BASE assets/previews
+        FILES ${ARCHER_PREVIEW_IMAGES}
+    )
+endif()
+
 # Link Qt6 libraries
 target_link_libraries(${PROJECT_NAME}
     Qt6::Core

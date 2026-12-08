@@ -4,6 +4,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QFile>
 #include <QFutureWatcher>
@@ -89,7 +90,8 @@ buildSwatchPixmap( bool dark, const QSize& size )
 }
 
 // The preset's screenshot, scaled to fit `size` with its aspect ratio kept, centered, with
-// rounded corners like the swatch.
+// rounded corners like the swatch. Rendered at the screen's pixel density so it stays sharp on
+// HiDPI displays.
 QPixmap
 buildScreenshotPixmap( const QString& path, const QSize& size )
 {
@@ -98,16 +100,19 @@ buildScreenshotPixmap( const QString& path, const QSize& size )
     {
         return QPixmap();
     }
-    const auto scaled = source.scaled( size, Qt::KeepAspectRatio, Qt::SmoothTransformation );
+    const qreal ratio = qApp->devicePixelRatio();
+    auto scaled = source.scaled( size * ratio, Qt::KeepAspectRatio, Qt::SmoothTransformation );
+    scaled.setDevicePixelRatio( ratio );
+    const QSizeF scaledSize = scaled.deviceIndependentSize();
 
-    QPixmap pixmap( size );
+    QPixmap pixmap( size * ratio );
+    pixmap.setDevicePixelRatio( ratio );
     pixmap.fill( Qt::transparent );
     QPainter painter( &pixmap );
     painter.setRenderHint( QPainter::Antialiasing );
-    const QRectF target( ( size.width() - scaled.width() ) / 2.0,
-                         ( size.height() - scaled.height() ) / 2.0,
-                         scaled.width(),
-                         scaled.height() );
+    const QRectF target(
+        QPointF( ( size.width() - scaledSize.width() ) / 2.0, ( size.height() - scaledSize.height() ) / 2.0 ),
+        scaledSize );
     QPainterPath clip;
     clip.addRoundedRect( target, CORNER_RADIUS, CORNER_RADIUS );
     painter.setClipPath( clip );
