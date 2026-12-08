@@ -68,3 +68,24 @@ TEST_CASE( "isProcessRunning returns false for a process name that doesn't exist
 {
     CHECK_FALSE( Extras::isProcessRunning( "this-process-name-should-never-exist-xyz123" ) );
 }
+
+TEST_CASE( "isWebUrl accepts only http and https URLs with a host", "[extras][url]" )
+{
+    CHECK( Extras::isWebUrl( "https://www.arkalinuxgui.org" ) );
+    CHECK( Extras::isWebUrl( "http://example.org/path?q=1" ) );
+    CHECK( Extras::isWebUrl( "HTTPS://github.com/arch-linux-gui" ) );
+
+    CHECK_FALSE( Extras::isWebUrl( "file:///etc/passwd" ) );
+    CHECK_FALSE( Extras::isWebUrl( "javascript:alert(1)" ) );
+    CHECK_FALSE( Extras::isWebUrl( "smb://host/share" ) );
+    CHECK_FALSE( Extras::isWebUrl( "--help" ) );
+    CHECK_FALSE( Extras::isWebUrl( "/usr/bin/bash" ) );
+    CHECK_FALSE( Extras::isWebUrl( "https://" ) );
+    CHECK_FALSE( Extras::isWebUrl( "" ) );
+}
+
+TEST_CASE( "openUrl refuses non-web URLs without starting anything", "[extras][url]" )
+{
+    CHECK_FALSE( Extras::openUrl( "file:///etc/passwd" ) );
+    CHECK_FALSE( Extras::openUrl( "--version" ) );
+}

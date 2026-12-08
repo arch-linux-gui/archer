@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QUrl>
 
 #include <chrono>
 
@@ -47,10 +48,27 @@ getDesktopEnvironment()
     return env.value( "XDG_CURRENT_DESKTOP", "" ).toLower();
 }
 
-void
+bool
+isWebUrl( const QString& url )
+{
+    const QUrl parsed( url, QUrl::StrictMode );
+    if ( !parsed.isValid() || parsed.host().isEmpty() )
+    {
+        return false;
+    }
+    const QString scheme = parsed.scheme().toLower();
+    return scheme == "https" || scheme == "http";
+}
+
+bool
 openUrl( const QString& url )
 {
-    QProcess::startDetached( "xdg-open", { url } );
+    if ( !isWebUrl( url ) )
+    {
+        spdlog::warn( "Refusing to open non-web URL: {}", url.toStdString() );
+        return false;
+    }
+    return QProcess::startDetached( "xdg-open", { url } );
 }
 
 bool

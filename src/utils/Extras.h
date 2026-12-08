@@ -7,7 +7,13 @@
 namespace Extras
 {
 QString getDesktopEnvironment();
-void openUrl( const QString& url );
+
+// Pure: true for an absolute http:// or https:// URL with a host.
+[[nodiscard]] bool isWebUrl( const QString& url );
+
+// Opens a web page with xdg-open. Refuses (returns false) anything but http/https URLs, so a
+// file: or custom-scheme URL can never be handed to a desktop handler.
+bool openUrl( const QString& url );
 bool checkIfLiveISO();
 
 // Scans /proc for a running process whose comm (as reported by /proc/<pid>/comm) matches
