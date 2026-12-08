@@ -212,6 +212,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `release.yml`'s `package` job now sets the PKGBUILD's `pkgver` to the version being released
+  (and checks that the release job's `v$VERSION` tag exists) before `extra-x86_64-build`. It
+  used the committed `pkgver` (4.3.0), whose `#tag=v$pkgver` source doesn't exist, so the job
+  always failed, silently because of `continue-on-error`.
 - Autostart now follows the XDG Autostart spec and respects the user's choice. CMake installs
   `archer.desktop` to `${CMAKE_INSTALL_FULL_SYSCONFDIR}/xdg/autostart` (`/etc/xdg/autostart`
   with prefix `/usr`), so Archer starts on the live ISO and for new users again, as
