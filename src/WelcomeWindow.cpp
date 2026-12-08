@@ -13,6 +13,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QColor>
 #include <QDir>
 #include <QFile>
@@ -21,6 +22,7 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPalette>
 #include <QPixmap>
 #include <QPlainTextEdit>
@@ -212,6 +214,7 @@ WelcomeWindow::setupUI()
     mirrorlistPage = new MirrorlistPage( isDarkTheme, this );
     connect( mirrorlistPage, &MirrorlistPage::backRequested, this, &WelcomeWindow::goHome );
     connect( mirrorlistPage, &MirrorlistPage::toastRequested, this, &WelcomeWindow::showToast );
+    connect( mirrorlistPage, &MirrorlistPage::updateFinished, this, &WelcomeWindow::quitIfPendingAndIdle );
     pages->addWidget( mirrorlistPage );
 
     themePage = new ThemePage( desktopEnv, isDarkTheme, this );
@@ -750,6 +753,62 @@ WelcomeWindow::onUpdatesFinished( const ProcessRunner::Result& result )
     {
         spdlog::error( "{}", summary.toStdString() );
         showToast( summary );
+    }
+
+    quitIfPendingAndIdle();
+}
+
+void
+WelcomeWindow::closeEvent( QCloseEvent* event )
+{
+    if ( !updatesRunner->isRunning() && !mirrorlistPage->isUpdating() )
+    {
+        QMainWindow::closeEvent( event );
+        return;
+    }
+
+    // Keep the event loop (and with it the process's output pipe) alive until the operation ends.
+    event->ignore();
+    if ( quitWhenIdle )
+    {
+        return;
+    }
+
+    // Window-modal and asynchronous (open(), not exec()): no nested event loop.
+    auto* box = new QMessageBox( QMessageBox::Warning,
+                                 tr( "Update in progress" ),
+                                 tr( "An update is still running. Closing Archer does not stop it, and interrupting "
+                                     "pacman can leave the system broken.\n\nClose Archer by itself once the update "
+                                     "has finished?" ),
+                                 QMessageBox::Yes | QMessageBox::No,
+                                 this );
+    box->setDefaultButton( QMessageBox::No );
+    box->setAttribute( Qt::WA_DeleteOnClose );
+    connect( box,
+             &QMessageBox::finished,
+             this,
+             [ this ]( int answer )
+             {
+                 if ( answer != QMessageBox::Yes )
+                 {
+                     return;
+                 }
+                 // From now on only quitIfPendingAndIdle() ends the app; hiding the last window or
+                 // closing this box must not.
+                 quitWhenIdle = true;
+                 QApplication::setQuitOnLastWindowClosed( false );
+                 hide();
+                 quitIfPendingAndIdle();
+             } );
+    box->open();
+}
+
+void
+WelcomeWindow::quitIfPendingAndIdle()
+{
+    if ( quitWhenIdle && !updatesRunner->isRunning() && !mirrorlistPage->isUpdating() )
+    {
+        QApplication::quit();
     }
 }
 

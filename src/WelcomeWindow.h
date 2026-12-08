@@ -34,6 +34,9 @@ public:
 
 protected:
     void resizeEvent( QResizeEvent* event ) override;
+    // Closing while pacman or reflector runs would cut their output pipe. Archer warns, and on
+    // confirmation hides the window and quits once the operation has finished.
+    void closeEvent( QCloseEvent* event ) override;
 
 private:
     // Constants
@@ -100,6 +103,7 @@ private:
     void checkCalamaresStatus();
     void onUpdatesLineOutput( const QString& line );
     void onUpdatesFinished( const ProcessRunner::Result& result );
+    void quitIfPendingAndIdle();
 
     // Starts an Updates::Runner operation (system upgrade, optionally after a forced refresh) with the shared
     // "already running" guard, activity log entry, toast, and log-panel auto-expand.
@@ -133,6 +137,7 @@ private:
 
     Updates::Runner* updatesRunner = nullptr;
     QString currentUpdatesOperationLabel;
+    bool quitWhenIdle = false;
 
     QLabel* toastLabel = nullptr;
     QTimer* toastTimer = nullptr;
