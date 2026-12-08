@@ -72,6 +72,14 @@ WelcomeWindow::WelcomeWindow( QWidget* parent )
     applyStylesheet();
     setupUI();
 
+    // Size to the home page's content, then center the window on screen.
+    showPage( homePage );
+    if ( auto* screen = QApplication::primaryScreen() )
+    {
+        const auto screenGeometry = screen->geometry();
+        move( ( screenGeometry.width() - width() ) / 2, ( screenGeometry.height() - height() ) / 2 );
+    }
+
     // Setup Calamares monitoring
     setupCalamaresMonitoring();
 }
@@ -93,8 +101,10 @@ void
 WelcomeWindow::setupWindow()
 {
     setWindowTitle( "Archer" );
-    setMinimumSize( WINDOW_WIDTH, WINDOW_HEIGHT );
-    resize( WINDOW_WIDTH, WINDOW_HEIGHT );
+    // Only the width is fixed here: the height follows the content (see fitHeightToContent()), and
+    // the layout's own minimum height keeps the current page from being squashed.
+    setMinimumWidth( WINDOW_WIDTH );
+    resize( WINDOW_WIDTH, height() );
 
     // Set window icon - try installed location first, then fall back to current directory
     const QString iconPath
@@ -102,15 +112,6 @@ WelcomeWindow::setupWindow()
     if ( !iconPath.isEmpty() )
     {
         setWindowIcon( QIcon( iconPath ) );
-    }
-
-    // Center window on screen
-    if ( auto* screen = QApplication::primaryScreen() )
-    {
-        const auto screenGeometry = screen->geometry();
-        const int x = ( screenGeometry.width() - WINDOW_WIDTH ) / 2;
-        const int y = ( screenGeometry.height() - WINDOW_HEIGHT ) / 2;
-        move( x, y );
     }
 }
 
@@ -205,7 +206,8 @@ WelcomeWindow::setupUI()
     pages = new QStackedWidget( this );
     setCentralWidget( pages );
 
-    pages->addWidget( buildHomePage() );
+    homePage = buildHomePage();
+    pages->addWidget( homePage );
 
     mirrorlistPage = new MirrorlistPage( isDarkTheme, this );
     connect( mirrorlistPage, &MirrorlistPage::backRequested, this, &WelcomeWindow::goHome );
@@ -258,6 +260,9 @@ WelcomeWindow::buildHomePage()
     logSeparator = buildSeparator( dividerColor );
     mainLayout->addWidget( logSeparator );
     addLogSection( mainLayout );
+    // Extra height (a window the user made taller) goes below the log section, so "View Logs"
+    // always sits directly under the buttons.
+    mainLayout->addStretch( 1 );
 
     return homePage;
 }
@@ -385,11 +390,11 @@ WelcomeWindow::addProjectInformationSection( QVBoxLayout* layout )
 void
 WelcomeWindow::addLogSection( QVBoxLayout* layout )
 {
-    // Wrapped in its own container (added with stretch below) so it - not the button grids above
-    // it - absorbs the window's extra height, whether or not the log view is currently shown.
-    auto* container = new QWidget();
-    auto* containerLayout = new QVBoxLayout( container );
-    containerLayout->setContentsMargins( 0, 0, 0, 0 );
+    // Expanding the log grows the window by LOG_VIEW_HEIGHT rather than taking space from the
+    // button grids above it (see toggleLogSection()). A nested layout rather than a container
+    // widget, so a change in here (the log shown, the toggle's text) reaches the home page's size
+    // hint immediately instead of on the next event-loop pass.
+    auto* containerLayout = new QVBoxLayout();
     containerLayout->setSpacing( 6 );
 
     logToggleButton = new QPushButton( QString::fromUtf8( "\xE2\x80\xBA View Logs" ) );
@@ -404,10 +409,11 @@ WelcomeWindow::addLogSection( QVBoxLayout* layout )
     logView->setObjectName( "logView" );
     logView->setReadOnly( true );
     logView->setPlaceholderText( "No activity yet." );
+    logView->setFixedHeight( LOG_VIEW_HEIGHT );
     logView->hide();
-    containerLayout->addWidget( logView, 1 );
+    containerLayout->addWidget( logView );
 
-    layout->addWidget( container, 1 );
+    layout->addLayout( containerLayout );
 }
 
 QPushButton*
@@ -452,28 +458,85 @@ WelcomeWindow::createButtonWithIcon( const QString& label, const QString& iconNa
 }
 
 void
+WelcomeWindow::showPage( QWidget* page )
+{
+    const bool autoFit = shouldAutoFitHeight();
+
+    pages->setCurrentWidget( page );
+    for ( int i = 0; i < pages->count(); ++i )
+    {
+        auto* candidate = pages->widget( i );
+        const auto policy = candidate == page ? QSizePolicy::Preferred : QSizePolicy::Ignored;
+        candidate->setSizePolicy( policy, policy );
+    }
+
+    fitHeightToContent( autoFit );
+}
+
+bool
+WelcomeWindow::shouldAutoFitHeight() const
+{
+    if ( isMaximized() || isFullScreen() )
+    {
+        return false;
+    }
+    // A height at the layout's minimum wasn't the user's choice either: the layout grew the window
+    // because the page's content did (e.g. ThemePage's confirmation bar appearing).
+    return autoFittedHeight < 0 || height() == autoFittedHeight || height() == minimumHeight();
+}
+
+void
+WelcomeWindow::fitHeightToContent( bool autoFit )
+{
+    // Size hints are only accurate once the stylesheet has polished every child. The layouts must
+    // pick up the change (log shown/hidden, new size policies) now rather than on the next
+    // event-loop pass: the pages' own first, since activating a layout is what refreshes its
+    // nested layouts' cached hints, then the window's, so its minimum size is current before
+    // resize() is clamped against it.
+    ensurePolished();
+    for ( QWidget* page : { homePage, pages->currentWidget() } )
+    {
+        if ( page->layout() )
+        {
+            page->layout()->activate();
+        }
+    }
+    pages->updateGeometry();
+    layout()->activate();
+
+    if ( !autoFit )
+    {
+        return;
+    }
+
+    const int contentHeight = std::max( homePage->sizeHint().height(), pages->currentWidget()->sizeHint().height() );
+    resize( width(), std::max( contentHeight, minimumHeight() ) );
+    autoFittedHeight = height();
+}
+
+void
 WelcomeWindow::goHome()
 {
-    pages->setCurrentIndex( 0 );
+    showPage( homePage );
 }
 
 void
 WelcomeWindow::goMirrorlist()
 {
     mirrorlistPage->resetToConfig();
-    pages->setCurrentWidget( mirrorlistPage );
+    showPage( mirrorlistPage );
 }
 
 void
 WelcomeWindow::goTheme()
 {
-    pages->setCurrentWidget( themePage );
+    showPage( themePage );
 }
 
 void
 WelcomeWindow::goAbout()
 {
-    pages->setCurrentWidget( aboutPage );
+    showPage( aboutPage );
 }
 
 void
@@ -486,9 +549,14 @@ WelcomeWindow::appendActivityLog( const QString& message )
 void
 WelcomeWindow::toggleLogSection()
 {
+    const bool autoFit = shouldAutoFitHeight();
+
     logExpanded = !logExpanded;
     logView->setVisible( logExpanded );
     logToggleButton->setText( QString::fromUtf8( logExpanded ? "\xE2\x8C\xA5 View Logs" : "\xE2\x80\xBA View Logs" ) );
+
+    // Grow the window by the log's height on expand, shrink it back on collapse.
+    fitHeightToContent( autoFit );
 }
 
 void

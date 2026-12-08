@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Full UI redesign, built against an HTML/JS mockup produced with Claude's Design tool
   (`design/Archer.dc.html`) after an earlier dialog-based attempt at this same feature didn't look
-  right. `WelcomeWindow` is now a single resizable/maximizable window (`setMinimumSize(520, 710)`,
-  `setFixedSize` removed) hosting a `QStackedWidget` of pages, replacing every popup dialog:
+  right. `WelcomeWindow` is now a single resizable/maximizable window (minimum width 520, height
+  sized to the current page's content, `setFixedSize` removed) hosting a `QStackedWidget` of pages, replacing every popup dialog:
   - `MirrorListDialog` → `MirrorlistPage` (`QDialog` → `QWidget`): its config view and progress-log
     view, previously a dialog plus a second log `QDialog` spawned from it, are now two widgets in
     a small internal `QStackedWidget` within the one page. Execution logic (the reflector
@@ -33,7 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - Home page gained a toast-notification system (a floating `QLabel` over the whole window,
     auto-hiding after 1.8s) and a collapsible inline activity log (`QPlainTextEdit`, "› View
     Logs"), both used across every page action instead of only Mirrorlist having any feedback
-    mechanism.
+    mechanism. The log is 140px tall and sits directly under the buttons; expanding it grows the
+    window by that much and collapsing shrinks it back, unless the user has resized or maximized
+    the window. Pages that aren't shown get an `Ignored` size policy so the stack (and the window)
+    follows the current page instead of the tallest one.
   - "Install & Setup" (renamed "Basic Utilities") gained two buttons: **Refresh & Update**
     (`pacman -Syyu`: a forced database refresh plus a full upgrade, never a refresh-only `-Syy`,
     which would invite partial upgrades) and **Set System Theme** (opens `ThemePage`). A new

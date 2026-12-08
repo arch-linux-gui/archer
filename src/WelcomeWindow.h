@@ -36,7 +36,7 @@ protected:
 private:
     // Constants
     static constexpr int WINDOW_WIDTH = 520;
-    static constexpr int WINDOW_HEIGHT = 600;
+    static constexpr int LOG_VIEW_HEIGHT = 140;
     static constexpr int LOGO_SIZE = 38;
     static constexpr int ICON_SIZE = 18;
     static constexpr int TOAST_DURATION_MS = 1800;
@@ -64,6 +64,15 @@ private:
     void goMirrorlist();
     void goTheme();
     void goAbout();
+    // Makes `page` current and lets it alone decide the stack's size (the other pages get an
+    // Ignored size policy, otherwise QStackedWidget would size every page to the tallest one).
+    void showPage( QWidget* page );
+
+    // Window height follows the content: the home page (taller while the log is expanded) or the
+    // current page, whichever needs more. Not applied once the user has resized the window by
+    // hand or maximized it; the layout's minimum size still keeps every page fully visible.
+    [[nodiscard]] bool shouldAutoFitHeight() const;
+    void fitHeightToContent( bool autoFit );
 
     // Activity log (Home page) / toast notifications (float over every page)
     void appendActivityLog( const QString& message );
@@ -100,6 +109,10 @@ private:
     bool isDarkTheme = true;
 
     QStackedWidget* pages = nullptr;
+    QWidget* homePage = nullptr;
+    // The height fitHeightToContent() last gave the window; any other height above the layout's
+    // minimum means the user resized it.
+    int autoFittedHeight = -1;
     MirrorlistPage* mirrorlistPage = nullptr;
     ThemePage* themePage = nullptr;
     AboutPage* aboutPage = nullptr;
