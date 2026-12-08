@@ -7,7 +7,7 @@ TEST_CASE( "Updates::updateArgs runs a full system upgrade via pacman", "[update
     CHECK( Updates::updateArgs() == QStringList { "pacman", "--noconfirm", "-Syu" } );
 }
 
-TEST_CASE( "Updates::syncArgs runs a database-only sync via pacman", "[updates]" )
+TEST_CASE( "Updates::syncArgs force-refreshes the databases and upgrades (never -Syy alone)", "[updates]" )
 {
-    CHECK( Updates::syncArgs() == QStringList { "pacman", "--noconfirm", "-Syy" } );
+    CHECK( Updates::syncArgs() == QStringList { "pacman", "--noconfirm", "-Syyu" } );
 }

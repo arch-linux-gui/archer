@@ -33,9 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
     auto-hiding after 1.8s) and a collapsible inline activity log (`QPlainTextEdit`, "› View
     Logs"), both used across every page action instead of only Mirrorlist having any feedback
     mechanism.
-  - "Install & Setup" (renamed "Basic Utilities") gained two buttons: **Sync Repositories**
-    (`pacman -Syy`) and **Set System Theme** (opens `ThemePage`). A new "Project Information"
-    **Website** button was also added (`arkalinuxgui.org`, previously only reachable from inside
+  - "Install & Setup" (renamed "Basic Utilities") gained two buttons: **Refresh & Update**
+    (`pacman -Syyu`: a forced database refresh plus a full upgrade, never a refresh-only `-Syy`,
+    which would invite partial upgrades) and **Set System Theme** (opens `ThemePage`). A new
+    "Project Information" **Website** button was also added (`arkalinuxgui.org`, previously only reachable from inside
     the About dialog).
   - The "Dark Theme:" checkbox is gone (superseded by the Theme page); "More Options" as a
     section is gone entirely, its one remaining control (Autostart) moved into the header row.

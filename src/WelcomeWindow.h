@@ -90,7 +90,7 @@ private:
     void onUpdatesLineOutput( const QString& line );
     void onUpdatesFinished( int exitCode );
 
-    // Starts an Updates::Runner operation (system upgrade or database sync) with the shared
+    // Starts an Updates::Runner operation (system upgrade, optionally after a forced refresh) with the shared
     // "already running" guard, activity log entry, toast, and log-panel auto-expand.
     void startUpdatesOperation( const QString& label, const QStringList& pacmanArgs );
 

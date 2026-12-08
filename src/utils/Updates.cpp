@@ -18,7 +18,7 @@ updateArgs()
 QStringList
 syncArgs()
 {
-    return { "pacman", "--noconfirm", "-Syy" };
+    return { "pacman", "--noconfirm", "-Syyu" };
 }
 
 Runner::Runner( QObject* parent )

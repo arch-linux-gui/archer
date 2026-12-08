@@ -10,7 +10,9 @@
 namespace Updates
 {
 
-// Pure: the pacman arguments for a full system upgrade / a database-only sync. DE-agnostic -
+// Pure: the pacman arguments for a full system upgrade (-Syu) / the same upgrade after a forced
+// database refresh (-Syyu). There is deliberately no refresh-only (-Syy) variant: refreshing the
+// databases without upgrading leaves the system open to partial upgrades. DE-agnostic -
 // both run via pkexec (see Runner), which already talks to whichever polkit agent the desktop
 // environment provides, so there's no per-DE dispatch needed here.
 QStringList updateArgs();

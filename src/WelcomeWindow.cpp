@@ -332,7 +332,7 @@ WelcomeWindow::addBasicUtilitiesSection( QVBoxLayout* layout )
     grid->addWidget( resolutionBtn, 0, 1 );
 
     // Row 1
-    syncRepositoriesButton = createButtonWithIcon( "Sync Repositories ", "package-x-generic", false );
+    syncRepositoriesButton = createButtonWithIcon( "Refresh && Update ", "package-x-generic", false );
     connect( syncRepositoriesButton, &QPushButton::clicked, this, &WelcomeWindow::onSyncRepositories );
     grid->addWidget( syncRepositoriesButton, 1, 0 );
 
@@ -649,7 +649,7 @@ WelcomeWindow::onUpdateSystem()
 void
 WelcomeWindow::onSyncRepositories()
 {
-    startUpdatesOperation( "Repository sync", Updates::syncArgs() );
+    startUpdatesOperation( "Forced refresh and update", Updates::syncArgs() );
 }
 
 void
