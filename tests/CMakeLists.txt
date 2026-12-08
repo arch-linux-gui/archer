@@ -21,6 +21,7 @@ add_executable(archer_tests
     unit/test_updates.cpp
     unit/test_mirrorlist_parsing.cpp
     unit/test_autostart.cpp
+    unit/test_helper_commands.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Extras.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Themes.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/themes/kde.cpp
@@ -44,6 +45,7 @@ target_link_libraries(archer_tests PRIVATE
     spdlog::spdlog
     fmt::fmt
     Catch2::Catch2WithMain
+    archer_helper_core
 )
 
 include(Catch)

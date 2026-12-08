@@ -36,6 +36,14 @@ endif()
 # Find Qt6 packages
 find_package(Qt6 REQUIRED COMPONENTS Core Widgets Gui)
 
+include(GNUInstallDirs)
+
+# The privileged helper. Packagers set CMAKE_INSTALL_LIBEXECDIR (the PKGBUILD uses lib/archer, so
+# it lands at /usr/lib/archer/archer-helper). The GUI runs `pkexec <this path>`, and the polkit
+# policy's exec.path must name the same file, so both are generated from this one variable.
+set(ARCHER_HELPER_PATH "${CMAKE_INSTALL_FULL_LIBEXECDIR}/archer-helper")
+add_subdirectory(src/helper)
+
 # Find threads package (for std::thread)
 find_package(Threads REQUIRED)
 
@@ -57,11 +65,13 @@ target_link_libraries(${PROJECT_NAME}
     Threads::Threads
     spdlog::spdlog
     fmt::fmt
+    archer_helper_core
 )
 
 # Pass version from CMake to C++ as a compile definition
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     ARCHER_VERSION="${PROJECT_VERSION}"
+    ARCHER_HELPER_PATH="${ARCHER_HELPER_PATH}"
 )
 
 # Include directories
@@ -91,7 +101,6 @@ install(FILES archer.desktop
 # every new user. Users opt out with a per-user override (see src/utils/Autostart.h). The FULL
 # variable matters: GNUInstallDirs maps prefix /usr to /etc, while a relative "etc" would land in
 # /usr/etc, which no desktop reads.
-include(GNUInstallDirs)
 install(FILES archer.desktop
     DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/xdg/autostart
 )
