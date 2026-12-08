@@ -5,6 +5,8 @@
 #include <QFile>
 
 #include <csignal>
+#include <string>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -27,20 +29,28 @@ TEST_CASE( "runCalamaresIfLiveISO does nothing off the live ISO", "[extras][cala
 
 TEST_CASE( "isProcessRunning detects and stops detecting a real OS process", "[extras][process]" )
 {
+    // A comm name unique to this test run, so another process on a busy host or CI runner (a
+    // stray `sleep`, say) can't make it pass or fail.
+    const std::string name = "archtst" + std::to_string( getpid() % 100000 );
+    REQUIRE( name.size() <= 15 );
+
     const pid_t pid = fork();
     REQUIRE( pid >= 0 );
 
     if ( pid == 0 )
     {
-        // Child: become "sleep" so /proc/<pid>/comm gives isProcessRunning something real to find.
-        execlp( "sleep", "sleep", "5", static_cast< char* >( nullptr ) );
-        _exit( 127 );  // execlp failed
+        prctl( PR_SET_NAME, name.c_str(), 0, 0, 0 );
+        for ( ;; )
+        {
+            pause();
+        }
     }
 
+    const QString qname = QString::fromStdString( name );
     bool found = false;
     for ( int i = 0; i < 100 && !found; ++i )
     {
-        found = Extras::isProcessRunning( "sleep" );
+        found = Extras::isProcessRunning( qname );
         if ( !found )
         {
             usleep( 20000 );
@@ -50,18 +60,11 @@ TEST_CASE( "isProcessRunning detects and stops detecting a real OS process", "[e
 
     REQUIRE( kill( pid, SIGKILL ) == 0 );
     int status = 0;
-    waitpid( pid, &status, 0 );
+    REQUIRE( waitpid( pid, &status, 0 ) == pid );
 
-    bool stillFound = true;
-    for ( int i = 0; i < 100 && stillFound; ++i )
-    {
-        stillFound = Extras::isProcessRunning( "sleep" );
-        if ( stillFound )
-        {
-            usleep( 20000 );
-        }
-    }
-    CHECK_FALSE( stillFound );
+    // Reaped, so /proc/<pid> is gone and nothing else carries this name.
+    CHECK_FALSE( QFile::exists( QString( "/proc/%1" ).arg( pid ) ) );
+    CHECK_FALSE( Extras::isProcessRunning( qname ) );
 }
 
 TEST_CASE( "isProcessRunning returns false for a process name that doesn't exist", "[extras][process]" )
