@@ -36,8 +36,21 @@ resolveLogFilePath()
         }
     }
 
-    const QString fallbackDir = QStandardPaths::writableLocation( QStandardPaths::TempLocation );
-    return fallbackDir + "/archer.log";
+    // Per-user fallback, the normal case for a desktop user: $XDG_STATE_HOME/archer
+    // (~/.local/state/archer), owner-only. GenericStateLocation plus our own folder rather than
+    // StateLocation, since this runs before QApplication exists and sets the app/org names.
+    const QString base = QStandardPaths::writableLocation( QStandardPaths::GenericStateLocation );
+    if ( base.isEmpty() )
+    {
+        return { };
+    }
+    const QString userDir = base + "/archer";
+    if ( !QDir().mkpath( userDir ) )
+    {
+        return { };
+    }
+    QFile::setPermissions( userDir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner );
+    return userDir + "/archer.log";
 }
 
 // Recognizes -v, -vv, -vvv, ... as a single bundled token.
@@ -84,16 +97,24 @@ init( spdlog::level::level_enum level )
     sinks.push_back( std::make_shared< spdlog::sinks::stderr_color_sink_mt >() );
 
     const QString logPath = resolveLogFilePath();
-    try
+    if ( logPath.isEmpty() )
     {
-        sinks.push_back(
-            std::make_shared< spdlog::sinks::basic_file_sink_mt >( logPath.toStdString(), /*truncate=*/false ) );
+        std::fprintf( stderr, "archer: no writable log directory, logging to stderr only\n" );
     }
-    catch ( const spdlog::spdlog_ex& ex )
+    else
     {
-        // The file sink is a nice-to-have; fall back to stderr-only logging if it can't be
-        // opened (e.g. neither /var/log/archer/ nor the temp dir are writable).
-        std::fprintf( stderr, "archer: could not open log file %s: %s\n", logPath.toStdString().c_str(), ex.what() );
+        try
+        {
+            sinks.push_back(
+                std::make_shared< spdlog::sinks::basic_file_sink_mt >( logPath.toStdString(), /*truncate=*/false ) );
+        }
+        catch ( const spdlog::spdlog_ex& ex )
+        {
+            // The file sink is a nice-to-have; fall back to stderr-only logging if it can't be
+            // opened (e.g. neither /var/log/archer/ nor the state dir are writable).
+            std::fprintf(
+                stderr, "archer: could not open log file %s: %s\n", logPath.toStdString().c_str(), ex.what() );
+        }
     }
 
     auto logger = std::make_shared< spdlog::logger >( "archer", sinks.begin(), sinks.end() );

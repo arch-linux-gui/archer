@@ -10,7 +10,7 @@ namespace Logging
 constexpr spdlog::level::level_enum kDefaultLevel = spdlog::level::info;
 
 // Sets up the process-wide default spdlog logger: a colored stderr sink plus a file sink
-// (preferring /var/log/archer/, falling back to a writable temp location). Must be called
+// (preferring /var/log/archer/, falling back to ~/.local/state/archer/, created mode 0700). Must be called
 // before QApplication is constructed so even the earliest startup lines are captured at the
 // right verbosity.
 void init( spdlog::level::level_enum level );
