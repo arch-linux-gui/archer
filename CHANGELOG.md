@@ -212,6 +212,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Autostart now follows the XDG Autostart spec and respects the user's choice. CMake installs
+  `archer.desktop` to `${CMAKE_INSTALL_FULL_SYSCONFDIR}/xdg/autostart` (`/etc/xdg/autostart`
+  with prefix `/usr`), so Archer starts on the live ISO and for new users again, as
+  `alg-welcome` 3.x did. Turning the AutoStart switch off writes a per-user
+  `$XDG_CONFIG_HOME/autostart/archer.desktop` with `Hidden=true`; turning it on removes that
+  override (or writes a normal entry when no system entry exists, e.g. a `/usr/local` build).
+  `main()` no longer force-enables autostart on every launch, which undid the user's choice;
+  `-n`/`--no-autostart` is still accepted but now does nothing. Disabling no longer runs
+  `pkexec rm` (a root prompt for a file the user owns, which blocked the GUI and ignored the
+  result): the per-user file is written with `QSaveFile`/`QFile`, the functions return
+  `[[nodiscard]] bool`, and the switch shows a toast and flips back if the change failed.
+  `Autostart::checkFileExists()` is now `Autostart::isAutostartEnabled()`, which also honours
+  `X-GNOME-Autostart-enabled=false`. Paths are injectable (`Autostart::Locations`) and covered by
+  new Catch2 tests (`tests/unit/test_autostart.cpp`).
 - `CMakeLists.txt` now reads `PROJECT_VERSION` from `VERSION` via `file(STRINGS ...)` instead of
   a version hardcoded in the `project()` call.
 - `release.yml` now extracts the release version from `VERSION` instead of grepping

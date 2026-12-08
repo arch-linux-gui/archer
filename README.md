@@ -69,12 +69,20 @@ archer [options]
 Options:
   --version             Display version information
   -h, --help            Show help information
-  -n, --no-autostart    Don't check autostart status on launch
+  -n, --no-autostart    Ignored (kept for compatibility)
   -d, --debug           Enable debug-level logging (equivalent to -v)
   -v, --verbose         Increase log verbosity (-v for debug, -vv for trace)
   --log-level <level>   Set the log level explicitly (trace, debug, info,
                          warn, error, critical, off)
 ```
+
+## Autostart
+
+The package installs `/etc/xdg/autostart/archer.desktop`, so Archer opens at login on the live
+ISO and for new users. The **AutoStart** switch in the header stores the user's choice in
+`~/.config/autostart/archer.desktop` (`$XDG_CONFIG_HOME/autostart`): turning it off writes an
+entry with `Hidden=true` that overrides the system one; turning it on removes that override. No
+root password is needed, and launching Archer never changes the setting.
 
 Logs are written to stderr and to a log file — `/var/log/archer/archer.log` if writable, falling
 back to a temp location (e.g. `/tmp/archer.log`) otherwise. The chosen path is printed at debug
