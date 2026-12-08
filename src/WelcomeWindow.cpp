@@ -28,6 +28,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScreen>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTime>
@@ -294,7 +295,7 @@ WelcomeWindow::addHeader( QVBoxLayout* layout )
 
     autostartSwitch = new QCheckBox( "AutoStart" );
     autostartSwitch->setFocusPolicy( Qt::NoFocus );
-    autostartSwitch->setChecked( Autostart::checkFileExists() );
+    autostartSwitch->setChecked( Autostart::isAutostartEnabled() );
     connect( autostartSwitch, &QCheckBox::toggled, this, &WelcomeWindow::onAutostartToggled );
     headerLayout->addWidget( autostartSwitch );
 
@@ -696,7 +697,13 @@ WelcomeWindow::onLaunchAppStore()
 void
 WelcomeWindow::onAutostartToggled( bool checked )
 {
-    Autostart::toggleAutostart( checked );
+    if ( !Autostart::toggleAutostart( checked ) )
+    {
+        // Put the switch back without re-entering this slot.
+        const QSignalBlocker blocker( autostartSwitch );
+        autostartSwitch->setChecked( !checked );
+        showToast( checked ? "Could not enable AutoStart" : "Could not disable AutoStart" );
+    }
 }
 
 void

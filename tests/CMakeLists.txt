@@ -20,6 +20,7 @@ add_executable(archer_tests
     unit/test_resolution.cpp
     unit/test_updates.cpp
     unit/test_mirrorlist_parsing.cpp
+    unit/test_autostart.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Extras.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Themes.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/themes/kde.cpp
@@ -28,6 +29,7 @@ add_executable(archer_tests
     ${CMAKE_SOURCE_DIR}/src/utils/Resolution.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Updates.cpp
     ${CMAKE_SOURCE_DIR}/src/dialogs/MirrorListParsing.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/Autostart.cpp
 )
 
 target_compile_definitions(archer_tests PRIVATE ENABLE_TEST_HOOKS)
