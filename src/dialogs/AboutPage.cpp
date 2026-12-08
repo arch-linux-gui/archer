@@ -82,6 +82,7 @@ AboutPage::setupUI( bool dark )
     websiteButton->setFocusPolicy( Qt::NoFocus );
     connect( websiteButton,
              &QPushButton::clicked,
+             this,
              [ this ]()
              {
                  QDesktopServices::openUrl( QUrl( "https://www.arkalinuxgui.org" ) );
