@@ -5,7 +5,7 @@
 
 // The handful of color roles that vary between Archer's dark and light look. Everything else
 // (layout, spacing, fonts, the "Detected: X" chip) is unaffected by system theme - only these
-// tokens change based on which one (see Themes::isSystemDark()) is currently active.
+// tokens change based on which one (see ThemePage::systemThemeDetected) is currently active.
 namespace AppPalette
 {
 

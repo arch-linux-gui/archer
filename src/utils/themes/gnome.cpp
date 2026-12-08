@@ -2,11 +2,19 @@
 
 #include <spdlog/spdlog.h>
 
-#include <QProcess>
-
 namespace Themes
 {
 
+namespace
+{
+
+constexpr const char* INTERFACE_SCHEMA = "org.gnome.desktop.interface";
+constexpr const char* USER_THEME_SCHEMA = "org.gnome.shell.extensions.user-theme";
+
+}  // namespace
+
+// Orchis comes from orchis-theme-git, Tela-circle from tela-circle-icon, the cursors from
+// vimix-cursors (all in alg-repo and the GNOME ISO's package list).
 const GNOMETheme::ThemeConfig GNOMETheme::DEFAULT_LIGHT_THEME = { "Adwaita", "", "Adwaita", "prefer-light", "Adwaita" };
 
 const GNOMETheme::ThemeConfig GNOMETheme::DEFAULT_DARK_THEME
@@ -40,96 +48,107 @@ GNOMETheme::configFor( const QString& id )
     return nullptr;
 }
 
-GNOMETheme::GNOMETheme()
+GNOMETheme::GNOMETheme( QString gsettings )
+    : gsettings( std::move( gsettings ) )
 {
-    // Constructor
 }
 
 QString
-GNOMETheme::getGSetting( const QString& schema, const QString& key )
+GNOMETheme::getGSetting( const QString& schema, const QString& key ) const
 {
-    QProcess process;
-    process.start( "gsettings", QStringList() << "get" << schema << key );
-    process.waitForFinished();
-
-    auto output = QString::fromUtf8( process.readAllStandardOutput() ).trimmed();
-    // Remove quotes
+    const auto result = runCommand( gsettings, { "get", schema, key }, 5000 );
+    if ( !result.ok )
+    {
+        return QString();
+    }
+    auto output = result.output;
+    // gsettings prints strings GVariant-quoted: 'Adwaita'
     output.remove( '\'' );
     output.remove( '\"' );
     return output;
 }
 
-void
-GNOMETheme::setGSetting( const QString& schema, const QString& key, const QString& value )
+CommandResult
+GNOMETheme::setGSetting( const QString& schema, const QString& key, const QString& value ) const
 {
-    QProcess::execute( "gsettings", QStringList() << "set" << schema << key << value );
+    return runCommand( gsettings, { "set", schema, key, value } );
 }
 
 QVector< ThemePreset >
 GNOMETheme::availablePresets() const
 {
     return {
-        { "default-light", "Adwaita Light", "GNOME Defaults", false },
-        { "default-dark", "Adwaita Dark", "GNOME Defaults", true },
-        { "alg-light", "Orchis Red Light", "ALG Themes", false },
-        { "alg-dark", "Orchis Red Dark", "ALG Themes", true },
+        { "default-light", tr( "Adwaita Light" ), tr( "GNOME Defaults" ), false, ":/previews/gnome-default-light.png" },
+        { "default-dark", tr( "Adwaita Dark" ), tr( "GNOME Defaults" ), true, ":/previews/gnome-default-dark.png" },
+        { "alg-light", tr( "Orchis Red Light" ), tr( "ALG Themes" ), false, ":/previews/gnome-alg-light.png" },
+        { "alg-dark", tr( "Orchis Red Dark" ), tr( "ALG Themes" ), true, ":/previews/gnome-alg-dark.png" },
     };
 }
 
 QString
 GNOMETheme::algThemeNote() const
 {
-    return "Includes Vimix cursors and Tela Circle icons.";
+    return tr( "Includes Vimix cursors and Tela Circle icons." );
 }
 
-QString
-GNOMETheme::currentPresetId()
+CurrentTheme
+GNOMETheme::currentTheme() const
 {
-    const auto colorScheme = getGSetting( "org.gnome.desktop.interface", "color-scheme" );
-    const auto gtkTheme = getGSetting( "org.gnome.desktop.interface", "gtk-theme" );
-    const auto theme = !colorScheme.isEmpty() ? colorScheme : gtkTheme;
-    spdlog::debug( "Current GNOME Theme: {}", theme.toStdString() );
+    const auto colorScheme = getGSetting( INTERFACE_SCHEMA, "color-scheme" );
+    const auto gtkTheme = getGSetting( INTERFACE_SCHEMA, "gtk-theme" );
+    spdlog::debug( "Current GNOME color scheme: {}, GTK theme: {}", colorScheme.toStdString(), gtkTheme.toStdString() );
+    if ( colorScheme.isEmpty() && gtkTheme.isEmpty() )
+    {
+        return { QString(), true, false };
+    }
 
+    const auto& theme = !colorScheme.isEmpty() ? colorScheme : gtkTheme;
     const bool alg = gtkTheme.contains( "orchis", Qt::CaseInsensitive );
     const bool dark = isDarkTheme( theme );
 
     if ( alg )
     {
-        return dark ? "alg-dark" : "alg-light";
+        return { dark ? "alg-dark" : "alg-light", dark };
     }
-    return dark ? "default-dark" : "default-light";
+    return { dark ? "default-dark" : "default-light", dark };
 }
 
-void
-GNOMETheme::applyPreset( const QString& id )
+ApplyResult
+GNOMETheme::applyPreset( const QString& id ) const
 {
+    ApplyResult result;
     const auto* config = configFor( id );
     if ( !config )
     {
         spdlog::warn( "Unknown GNOME theme preset: {}", id.toStdString() );
-        return;
+        result.record( tr( "theme preset" ), { false, { }, QStringLiteral( "unknown preset %1" ).arg( id ) } );
+        return result;
     }
 
-    // Set icon theme
-    setGSetting( "org.gnome.desktop.interface", "icon-theme", config->icons );
-    spdlog::debug( "GNOME icons set to: {}", config->icons.toStdString() );
+    result.record( tr( "icons" ), setGSetting( INTERFACE_SCHEMA, "icon-theme", config->icons ) );
+    // GTK theme for legacy (GTK 3) applications
+    result.record( tr( "GTK theme" ), setGSetting( INTERFACE_SCHEMA, "gtk-theme", config->gtk ) );
+    result.record( tr( "color scheme" ), setGSetting( INTERFACE_SCHEMA, "color-scheme", config->colorScheme ) );
+    result.record( tr( "cursors" ), setGSetting( INTERFACE_SCHEMA, "cursor-theme", config->cursor ) );
 
-    // Set GTK theme (Legacy Applications)
-    setGSetting( "org.gnome.desktop.interface", "gtk-theme", config->gtk );
-    spdlog::debug( "GNOME GTK theme set to: {}", config->gtk.toStdString() );
+    // Shell theme (needs the user-theme extension); empty resets to the built-in default. Without
+    // the extension's schema that reset can't run but isn't needed either, so only the ALG presets
+    // (which name a shell theme) fail on it.
+    result.record(
+        tr( "shell theme" ), setGSetting( USER_THEME_SCHEMA, "name", config->shell ), config->shell.isEmpty() );
 
-    // Set color scheme
-    setGSetting( "org.gnome.desktop.interface", "color-scheme", config->colorScheme );
-    spdlog::debug( "GNOME color scheme set to: {}", config->colorScheme.toStdString() );
-
-    // Set cursor theme
-    setGSetting( "org.gnome.desktop.interface", "cursor-theme", config->cursor );
-    spdlog::debug( "GNOME cursor theme set to: {}", config->cursor.toStdString() );
-
-    // Set shell theme (requires user-theme extension); empty resets to the built-in default.
-    setGSetting( "org.gnome.shell.extensions.user-theme", "name", config->shell );
-
-    spdlog::info( "GNOME theme changed to {}", config->gtk.toStdString() );
+    if ( result.ok() )
+    {
+        spdlog::info( "GNOME theme changed to preset: {}", id.toStdString() );
+    }
+    else
+    {
+        spdlog::error( "GNOME theme preset {} applied with {} failed step(s), first: {}",
+                       id.toStdString(),
+                       result.failures,
+                       result.error.toStdString() );
+    }
+    return result;
 }
 
 }  // namespace Themes

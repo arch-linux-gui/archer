@@ -5,16 +5,35 @@
 #include <spdlog/spdlog.h>
 
 #include <QButtonGroup>
+#include <QFile>
+#include <QFutureWatcher>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QStyleHints>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
+
+#include <algorithm>
 
 namespace
 {
+
+// Card preview sizes: the drawn swatch, and the larger one used when screenshots are available
+// (16:10, like the screenshots; two cards still fit side by side in the 520 px window).
+constexpr QSize SWATCH_SIZE( 130, 90 );
+constexpr QSize SCREENSHOT_SIZE( 200, 125 );
+constexpr qreal CORNER_RADIUS = 8;
+
+struct ApplyOutcome
+{
+    Themes::ApplyResult result;
+    Themes::CurrentTheme current;
+};
 
 QString
 displayNameForDesktopEnv( const QString& desktopEnv )
@@ -34,21 +53,28 @@ displayNameForDesktopEnv( const QString& desktopEnv )
     return desktopEnv;
 }
 
+bool
+hasPreview( const Themes::ThemePreset& preset )
+{
+    return !preset.preview.isEmpty() && QFile::exists( preset.preview );
+}
+
 // Small stand-in preview: two overlapping rounded "window" swatches on a background tinted to
 // roughly match the preset's light/dark variant - just enough to tell cards apart at a glance.
 // Represents the preset's own look, not Archer's own theme, so this never varies with it.
 QPixmap
-buildPreviewPixmap( bool dark )
+buildSwatchPixmap( bool dark, const QSize& size )
 {
-    const QSize size( 130, 90 );
     QPixmap pixmap( size );
     pixmap.fill( Qt::transparent );
 
     QPainter painter( &pixmap );
     painter.setRenderHint( QPainter::Antialiasing );
+    // Laid out on the original 130x90 grid, scaled to the requested size.
+    painter.scale( size.width() / 130.0, size.height() / 90.0 );
 
     QPainterPath background;
-    background.addRoundedRect( QRectF( 0, 0, size.width(), size.height() ), 8, 8 );
+    background.addRoundedRect( QRectF( 0, 0, 130, 90 ), CORNER_RADIUS, CORNER_RADIUS );
     painter.fillPath( background, QColor( dark ? "#1c1e22" : "#eef0f4" ) );
 
     QPainterPath rectA;
@@ -62,22 +88,64 @@ buildPreviewPixmap( bool dark )
     return pixmap;
 }
 
+// The preset's screenshot, scaled to fit `size` with its aspect ratio kept, centered, with
+// rounded corners like the swatch.
+QPixmap
+buildScreenshotPixmap( const QString& path, const QSize& size )
+{
+    const QPixmap source( path );
+    if ( source.isNull() )
+    {
+        return QPixmap();
+    }
+    const auto scaled = source.scaled( size, Qt::KeepAspectRatio, Qt::SmoothTransformation );
+
+    QPixmap pixmap( size );
+    pixmap.fill( Qt::transparent );
+    QPainter painter( &pixmap );
+    painter.setRenderHint( QPainter::Antialiasing );
+    const QRectF target( ( size.width() - scaled.width() ) / 2.0,
+                         ( size.height() - scaled.height() ) / 2.0,
+                         scaled.width(),
+                         scaled.height() );
+    QPainterPath clip;
+    clip.addRoundedRect( target, CORNER_RADIUS, CORNER_RADIUS );
+    painter.setClipPath( clip );
+    painter.drawPixmap( target.topLeft(), scaled );
+    return pixmap;
+}
+
 }  // namespace
 
-ThemePage::ThemePage( const QString& desktopEnv, bool dark, QWidget* parent )
+ThemePage::ThemePage( const QString& desktopEnvironment, bool dark, QWidget* parent )
     : QWidget( parent )
-    , desktopEnv( desktopEnv )
-    , themeManager( Themes::getThemeManager( desktopEnv ) )
+    , desktopEnv( desktopEnvironment )
+    , themeManager( Themes::getThemeManager( desktopEnvironment ) )
 {
     if ( themeManager )
     {
         setupUI( dark );
         rebuildCards();
+        refreshCurrentTheme();
     }
     else
     {
         setupUnsupportedUI( dark );
     }
+}
+
+bool
+ThemePage::initialDarkGuess()
+{
+    switch ( QGuiApplication::styleHints()->colorScheme() )
+    {
+    case Qt::ColorScheme::Light:
+        return false;
+    case Qt::ColorScheme::Dark:
+    case Qt::ColorScheme::Unknown:
+        break;
+    }
+    return true;
 }
 
 void
@@ -89,7 +157,7 @@ ThemePage::setupUI( bool dark )
     outer->setContentsMargins( 0, 0, 0, 0 );
     outer->setSpacing( 0 );
 
-    const auto header = PageChrome::buildSubHeader( "Set System Theme", AppPalette::forSystem( dark ), this );
+    const auto header = PageChrome::buildSubHeader( tr( "Set System Theme" ), AppPalette::forSystem( dark ), this );
     subHeader = header.widget;
     connect( header.backButton, &QPushButton::clicked, this, &ThemePage::backRequested );
     outer->addWidget( header.widget );
@@ -101,9 +169,9 @@ ThemePage::setupUI( bool dark )
 
     auto* deRow = new QHBoxLayout();
     deRow->setSpacing( 10 );
-    auto* deCaption = new QLabel( "DESKTOP ENVIRONMENT" );
+    auto* deCaption = new QLabel( tr( "DESKTOP ENVIRONMENT" ) );
     deCaption->setObjectName( "deCaption" );
-    auto* deBadge = new QLabel( QString( "Detected: %1" ).arg( displayNameForDesktopEnv( desktopEnv ) ) );
+    auto* deBadge = new QLabel( tr( "Detected: %1" ).arg( displayNameForDesktopEnv( desktopEnv ) ) );
     deBadge->setObjectName( "deBadge" );
     deRow->addWidget( deCaption );
     deRow->addWidget( deBadge );
@@ -125,32 +193,13 @@ ThemePage::setupUI( bool dark )
     confirmLabel = new QLabel();
     confirmLayout->addWidget( confirmLabel, 1 );
 
-    auto* cancelButton = new QPushButton( "Cancel" );
+    cancelButton = new QPushButton( tr( "Cancel" ) );
     connect( cancelButton, &QPushButton::clicked, this, &ThemePage::hideConfirmBar );
     confirmLayout->addWidget( cancelButton );
 
-    auto* applyButton = new QPushButton( "Apply" );
+    applyButton = new QPushButton( tr( "Apply" ) );
     applyButton->setObjectName( "primaryButton" );
-    connect( applyButton,
-             &QPushButton::clicked,
-             [ this ]()
-             {
-                 if ( pendingPresetId.isEmpty() )
-                 {
-                     return;
-                 }
-                 spdlog::info( "Applying theme preset: {}", pendingPresetId.toStdString() );
-                 themeManager->applyPreset( pendingPresetId );
-                 appliedPresetId = pendingPresetId;
-                 hideConfirmBar();
-
-                 // Applying a preset may have flipped the system's light/dark state - re-theme
-                 // this page immediately and let WelcomeWindow do the same for the rest of Archer.
-                 applyTheme( Themes::isSystemDark( this->desktopEnv ) );
-                 Q_EMIT themeApplied();
-
-                 Q_EMIT toastRequested( "Theme applied" );
-             } );
+    connect( applyButton, &QPushButton::clicked, this, &ThemePage::onApplyClicked );
     confirmLayout->addWidget( applyButton );
 
     confirmBar->hide();
@@ -166,13 +215,13 @@ ThemePage::setupUnsupportedUI( bool dark )
     outer->setContentsMargins( 0, 0, 0, 0 );
     outer->setSpacing( 0 );
 
-    const auto header = PageChrome::buildSubHeader( "Set System Theme", AppPalette::forSystem( dark ), this );
+    const auto header = PageChrome::buildSubHeader( tr( "Set System Theme" ), AppPalette::forSystem( dark ), this );
     subHeader = header.widget;
     connect( header.backButton, &QPushButton::clicked, this, &ThemePage::backRequested );
     outer->addWidget( header.widget );
 
-    auto* label = new QLabel( QString( "Theme switching isn't supported on the detected desktop environment (%1)." )
-                                  .arg( desktopEnv.isEmpty() ? QString( "unknown" ) : desktopEnv ) );
+    auto* label = new QLabel( tr( "Theme switching isn't supported on the detected desktop environment (%1)." )
+                                  .arg( desktopEnv.isEmpty() ? tr( "unknown" ) : desktopEnv ) );
     label->setWordWrap( true );
     label->setContentsMargins( 24, 20, 24, 20 );
     outer->addWidget( label );
@@ -197,7 +246,8 @@ ThemePage::applyTheme( bool dark )
                             "#themePage QToolButton { border: 2px solid transparent; border-radius: 8px; "
                             "padding: 6px; font-size: 12px; font-weight: 600; color: %4; background: "
                             "transparent; }"
-                            "#themePage QToolButton:checked { border: 2px solid #3d7eff; color: #3d7eff; }" )
+                            "#themePage QToolButton:checked { border: 2px solid #3d7eff; color: #3d7eff; }"
+                            "#themePage QToolButton:disabled { color: %3; }" )
                        .arg( palette.pageBg, palette.primaryText, palette.mutedText, palette.cardText ) );
 
     if ( confirmBar )
@@ -216,12 +266,12 @@ ThemePage::applyTheme( bool dark )
 void
 ThemePage::rebuildCards()
 {
-    appliedPresetId = themeManager->currentPresetId();
     pendingPresetId.clear();
 
     cardGroup = new QButtonGroup( this );
     connect( cardGroup,
              &QButtonGroup::idClicked,
+             this,
              [ this ]( int )
              {
                  auto* button = qobject_cast< QToolButton* >( cardGroup->checkedButton() );
@@ -233,6 +283,10 @@ ThemePage::rebuildCards()
              } );
 
     const auto presets = themeManager->availablePresets();
+
+    // All cards share one size: the screenshot size if any preset has a screenshot.
+    const bool anyScreenshot = std::any_of( presets.cbegin(), presets.cend(), hasPreview );
+    const QSize previewSize = anyScreenshot ? SCREENSHOT_SIZE : SWATCH_SIZE;
 
     QString currentFamily;
     QHBoxLayout* cardsRow = nullptr;
@@ -255,7 +309,7 @@ ThemePage::rebuildCards()
             cardsRow->setSpacing( 14 );
             familySection->addLayout( cardsRow );
 
-            if ( currentFamily == "ALG Themes" )
+            if ( preset.id.startsWith( "alg-" ) )
             {
                 auto* note = new QLabel( themeManager->algThemeNote() );
                 note->setObjectName( "themeNote" );
@@ -265,20 +319,30 @@ ThemePage::rebuildCards()
             groupsLayout->addLayout( familySection );
         }
 
+        QPixmap preview;
+        if ( hasPreview( preset ) )
+        {
+            preview = buildScreenshotPixmap( preset.preview, previewSize );
+        }
+        if ( preview.isNull() )
+        {
+            preview = buildSwatchPixmap( preset.isDark, previewSize );
+        }
+
         auto* card = new QToolButton();
         card->setCheckable( true );
         card->setToolButtonStyle( Qt::ToolButtonTextUnderIcon );
-        card->setIconSize( QSize( 130, 90 ) );
-        card->setIcon( buildPreviewPixmap( preset.isDark ) );
+        card->setIconSize( previewSize );
+        card->setIcon( preview );
         card->setText( preset.displayName );
         card->setProperty( "presetId", preset.id );
-        card->setChecked( preset.id == appliedPresetId );
         card->setCursor( Qt::PointingHandCursor );
         card->setFocusPolicy( Qt::NoFocus );
 
         cardGroup->addButton( card );
         cardsRow->addWidget( card );
     }
+    syncCheckedCard();
 }
 
 void
@@ -292,22 +356,24 @@ ThemePage::selectPreset( const QString& id )
     showConfirmBar( id );
 }
 
-void
-ThemePage::showConfirmBar( const QString& id )
+QString
+ThemePage::displayNameFor( const QString& id ) const
 {
-    pendingPresetId = id;
-
-    QString label = id;
     for ( const auto& preset : themeManager->availablePresets() )
     {
         if ( preset.id == id )
         {
-            label = preset.displayName;
-            break;
+            return preset.displayName;
         }
     }
+    return id;
+}
 
-    confirmLabel->setText( QString( "Apply \"%1\" theme?" ).arg( label ) );
+void
+ThemePage::showConfirmBar( const QString& id )
+{
+    pendingPresetId = id;
+    confirmLabel->setText( tr( "Apply \"%1\" theme?" ).arg( displayNameFor( id ) ) );
     confirmBar->show();
 }
 
@@ -316,15 +382,119 @@ ThemePage::hideConfirmBar()
 {
     pendingPresetId.clear();
     confirmBar->hide();
+    // Undo a tentative click.
+    syncCheckedCard();
+}
 
-    // Re-check whichever card matches the currently-applied preset (undoes a tentative click).
+void
+ThemePage::syncCheckedCard()
+{
+    // An exclusive group can't uncheck its last button, which is needed when no preset matches.
+    cardGroup->setExclusive( false );
     for ( auto* button : cardGroup->buttons() )
     {
-        auto* toolButton = qobject_cast< QToolButton* >( button );
-        if ( toolButton && toolButton->property( "presetId" ).toString() == appliedPresetId )
-        {
-            toolButton->setChecked( true );
-            break;
-        }
+        button->setChecked( button->property( "presetId" ).toString() == appliedPresetId );
     }
+    cardGroup->setExclusive( true );
+}
+
+void
+ThemePage::setBusy( bool isBusy )
+{
+    busy = isBusy;
+    applyButton->setEnabled( !busy );
+    cancelButton->setEnabled( !busy );
+    for ( auto* button : cardGroup->buttons() )
+    {
+        button->setEnabled( !busy );
+    }
+}
+
+void
+ThemePage::refreshCurrentTheme()
+{
+    auto* watcher = new QFutureWatcher< Themes::CurrentTheme >( this );
+    connect( watcher,
+             &QFutureWatcherBase::finished,
+             this,
+             [ this, watcher ]()
+             {
+                 watcher->deleteLater();
+                 onCurrentThemeRead( watcher->result() );
+             } );
+    // The worker gets its own reference to the manager and never touches the page.
+    watcher->setFuture( QtConcurrent::run( [ manager = themeManager ]() { return manager->currentTheme(); } ) );
+}
+
+void
+ThemePage::onCurrentThemeRead( const Themes::CurrentTheme& current )
+{
+    spdlog::debug( "Current theme preset: '{}' (dark: {}, known: {})",
+                   current.presetId.toStdString(),
+                   current.dark,
+                   current.known );
+    if ( !current.known )
+    {
+        return;
+    }
+
+    appliedPresetId = current.presetId;
+    if ( pendingPresetId.isEmpty() )
+    {
+        syncCheckedCard();
+    }
+
+    applyTheme( current.dark );
+    Q_EMIT systemThemeDetected( current.dark );
+}
+
+void
+ThemePage::onApplyClicked()
+{
+    if ( busy || pendingPresetId.isEmpty() )
+    {
+        return;
+    }
+
+    const QString id = pendingPresetId;
+    const QString name = displayNameFor( id );
+    spdlog::info( "Applying theme preset: {}", id.toStdString() );
+
+    setBusy( true );
+    confirmLabel->setText( tr( "Applying \"%1\"..." ).arg( name ) );
+
+    auto* watcher = new QFutureWatcher< ApplyOutcome >( this );
+    connect( watcher,
+             &QFutureWatcherBase::finished,
+             this,
+             [ this, watcher, name ]()
+             {
+                 watcher->deleteLater();
+                 const auto outcome = watcher->result();
+
+                 setBusy( false );
+                 pendingPresetId.clear();
+                 confirmBar->hide();
+                 // Re-check the card for what the desktop now really uses and let the rest of
+                 // Archer follow its light/dark state.
+                 onCurrentThemeRead( outcome.current );
+
+                 if ( outcome.result.ok() )
+                 {
+                     Q_EMIT toastRequested( tr( "Theme \"%1\" applied" ).arg( name ) );
+                 }
+                 else
+                 {
+                     Q_EMIT toastRequested( tr( "Theme \"%1\" only partly applied: setting the %2 failed" )
+                                                .arg( name, outcome.result.failedStep ) );
+                 }
+             } );
+    watcher->setFuture( QtConcurrent::run(
+        [ manager = themeManager, id ]()
+        {
+            ApplyOutcome outcome;
+            outcome.result = manager->applyPreset( id );
+            outcome.current = manager->currentTheme();
+            return outcome;
+        } ) );
 }

@@ -58,7 +58,9 @@ WelcomeWindow::WelcomeWindow( QWidget* parent )
     // Get system information
     desktopEnv = Extras::getDesktopEnvironment();
     isLiveISO = Extras::checkIfLiveISO();
-    isDarkTheme = Themes::isSystemDark( desktopEnv );
+    // A quick guess for the first paint; ThemePage reads the desktop's real theme on a worker and
+    // corrects it (systemThemeDetected) moments later.
+    isDarkTheme = ThemePage::initialDarkGuess();
 
     // Setup UI
     setupWindow();
@@ -193,7 +195,7 @@ WelcomeWindow::setupUI()
     themePage = new ThemePage( desktopEnv, isDarkTheme, this );
     connect( themePage, &ThemePage::backRequested, this, &WelcomeWindow::goHome );
     connect( themePage, &ThemePage::toastRequested, this, &WelcomeWindow::showToast );
-    connect( themePage, &ThemePage::themeApplied, this, &WelcomeWindow::applySystemTheme );
+    connect( themePage, &ThemePage::systemThemeDetected, this, &WelcomeWindow::applySystemTheme );
     pages->addWidget( themePage );
 
     aboutPage = new AboutPage( isDarkTheme, this );
@@ -520,9 +522,13 @@ WelcomeWindow::toggleLogSection()
 }
 
 void
-WelcomeWindow::applySystemTheme()
+WelcomeWindow::applySystemTheme( bool dark )
 {
-    isDarkTheme = Themes::isSystemDark( desktopEnv );
+    if ( dark == isDarkTheme )
+    {
+        return;
+    }
+    isDarkTheme = dark;
 
     applyStylesheet();
 

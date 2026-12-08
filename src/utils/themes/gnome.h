@@ -3,18 +3,24 @@
 
 #include "../Themes.h"
 
+#include <QCoreApplication>
+
 namespace Themes
 {
 
 // GNOME theme manager
 class GNOMETheme : public ThemeManager
 {
+    Q_DECLARE_TR_FUNCTIONS( GNOMETheme )
+
 public:
-    GNOMETheme();
+    // `gsettings` is the program to run; tests pass a fake one.
+    explicit GNOMETheme( QString gsettings = QStringLiteral( "gsettings" ) );
+
     QVector< ThemePreset > availablePresets() const override;
     QString algThemeNote() const override;
-    QString currentPresetId() override;
-    void applyPreset( const QString& id ) override;
+    [[nodiscard]] CurrentTheme currentTheme() const override;
+    [[nodiscard]] ApplyResult applyPreset( const QString& id ) const override;
 
 private:
     struct ThemeConfig
@@ -33,8 +39,10 @@ private:
 
     static const ThemeConfig* configFor( const QString& id );
 
-    QString getGSetting( const QString& schema, const QString& key );
-    void setGSetting( const QString& schema, const QString& key, const QString& value );
+    QString getGSetting( const QString& schema, const QString& key ) const;
+    CommandResult setGSetting( const QString& schema, const QString& key, const QString& value ) const;
+
+    QString gsettings;
 };
 
 }  // namespace Themes

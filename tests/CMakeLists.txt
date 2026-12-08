@@ -37,6 +37,7 @@ add_executable(archer_tests
 target_compile_definitions(archer_tests PRIVATE
     ENABLE_TEST_HOOKS
     ARCHER_HELPER_PATH="${ARCHER_HELPER_PATH}"
+    ARCHER_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
 )
 
 target_include_directories(archer_tests PRIVATE

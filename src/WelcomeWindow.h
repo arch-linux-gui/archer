@@ -82,10 +82,10 @@ private:
     void positionToast();
     void toggleLogSection();
 
-    // Re-resolves light/dark from the live system state and re-applies it everywhere: the
-    // app-wide stylesheet plus every page that has its own local one. Called once at startup and
-    // again whenever ThemePage successfully applies a new preset.
-    void applySystemTheme();
+    // Re-applies light/dark everywhere: the app-wide stylesheet plus every page that has its own
+    // local one. Connected to ThemePage::systemThemeDetected, which fires once the desktop's theme
+    // has been read at startup and again after every apply. No-op if `dark` didn't change.
+    void applySystemTheme( bool dark );
 
     // Slots
     void onInstallAlg();

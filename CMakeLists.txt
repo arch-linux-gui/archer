@@ -34,7 +34,7 @@ else()
 endif()
 
 # Find Qt6 packages
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets Gui)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets Gui Concurrent)
 
 include(GNUInstallDirs)
 
@@ -74,6 +74,7 @@ target_link_libraries(${PROJECT_NAME}
     Qt6::Core
     Qt6::Widgets
     Qt6::Gui
+    Qt6::Concurrent
     Threads::Threads
     spdlog::spdlog
     fmt::fmt
