@@ -57,6 +57,18 @@ add_executable(${PROJECT_NAME} src/main.cpp)
 
 add_subdirectory(src)
 
+# Stylesheet and icons, served from the ":/" resource root (":/styles.qss", ":/assets/github.svg").
+qt_add_resources(${PROJECT_NAME} "app_assets"
+    PREFIX "/"
+    FILES
+        styles.qss
+        assets/archer.png
+        assets/discord.svg
+        assets/github.svg
+        assets/switch_off.svg
+        assets/switch_on.svg
+)
+
 # Link Qt6 libraries
 target_link_libraries(${PROJECT_NAME}
     Qt6::Core
@@ -110,25 +122,9 @@ install(FILES LICENSE
     DESTINATION share/licenses/archer
 )
 
-# Install assets
+# Install the icon the desktop file names (Icon=archer). Everything else the app loads at run time
+# (styles.qss, the SVG icons, theme previews) is compiled in as a Qt resource, so it works from the
+# build tree and under any install prefix.
 install(FILES assets/archer.png
     DESTINATION share/pixmaps
-)
-install(FILES assets/discord.svg
-    DESTINATION share/archer/assets
-)
-install(FILES assets/github.svg
-    DESTINATION share/archer/assets
-)
-install(FILES assets/switch_on.svg
-    DESTINATION share/archer/assets
-)
-install(FILES assets/switch_off.svg
-    DESTINATION share/archer/assets
-)
-
-# Copy stylesheet to build directory
-configure_file(styles.qss ${CMAKE_BINARY_DIR}/styles.qss COPYONLY)
-install(FILES styles.qss
-    DESTINATION share/archer
 )

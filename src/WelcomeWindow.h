@@ -46,9 +46,6 @@ private:
     static constexpr int ICON_SIZE = 18;
     static constexpr int TOAST_DURATION_MS = 1800;
 
-    // Returns the first path in `candidates` that exists, or an empty string if none do.
-    static QString resolveExistingPath( const QStringList& candidates );
-
     // Setup methods
     void setupWindow();
     void applyStylesheet();

@@ -15,7 +15,6 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QColor>
-#include <QDir>
 #include <QFile>
 #include <QFrame>
 #include <QGridLayout>
@@ -56,14 +55,6 @@ WelcomeWindow::WelcomeWindow( QWidget* parent )
     : QMainWindow( parent )
     , calamaresTimer( std::make_unique< QTimer >() )
 {
-    // Setup search paths for assets
-    QDir::setSearchPaths( "assets",
-                          {
-                              "/usr/share/archer/assets",
-                              QDir::currentPath() + "/assets",
-                              QDir::currentPath() + "/../assets"  // Support running from build directory
-                          } );
-
     // Get system information
     desktopEnv = Extras::getDesktopEnvironment();
     isLiveISO = Extras::checkIfLiveISO();
@@ -86,19 +77,6 @@ WelcomeWindow::WelcomeWindow( QWidget* parent )
     setupCalamaresMonitoring();
 }
 
-QString
-WelcomeWindow::resolveExistingPath( const QStringList& candidates )
-{
-    for ( const QString& path : candidates )
-    {
-        if ( QFile::exists( path ) )
-        {
-            return path;
-        }
-    }
-    return QString();
-}
-
 void
 WelcomeWindow::setupWindow()
 {
@@ -108,24 +86,19 @@ WelcomeWindow::setupWindow()
     setMinimumWidth( WINDOW_WIDTH );
     resize( WINDOW_WIDTH, height() );
 
-    // Set window icon - try installed location first, then fall back to current directory
-    const QString iconPath
-        = resolveExistingPath( { "/usr/share/pixmaps/archer.png", QDir::currentPath() + "/assets/archer.png" } );
-    if ( !iconPath.isEmpty() )
-    {
-        setWindowIcon( QIcon( iconPath ) );
-    }
+    // The installed icon theme wins (it may carry a sharper or themed icon); the bundled copy is the
+    // fallback, e.g. when running from the build tree.
+    setWindowIcon( QIcon::fromTheme( "archer", QIcon( ":/assets/archer.png" ) ) );
 }
 
 void
 WelcomeWindow::applyStylesheet()
 {
-    // Try installed location first, then fall back to current directory
-    const QString qssPath
-        = resolveExistingPath( { "/usr/share/archer/styles.qss", QDir::currentPath() + "/styles.qss" } );
+    // Compiled in as a Qt resource (see CMakeLists.txt), so it can't be missing at run time.
+    const QString qssPath = ":/styles.qss";
 
     QFile file( qssPath );
-    if ( !qssPath.isEmpty() && file.open( QFile::ReadOnly | QFile::Text ) )
+    if ( file.open( QFile::ReadOnly | QFile::Text ) )
     {
         QString styleSheet = QString::fromUtf8( file.readAll() );
         file.close();
@@ -199,7 +172,7 @@ WelcomeWindow::applyStylesheet()
         return;
     }
 
-    spdlog::warn( "Could not load stylesheet from any location" );
+    spdlog::warn( "Could not load the stylesheet resource {}", qssPath.toStdString() );
 }
 
 void
@@ -276,13 +249,11 @@ WelcomeWindow::addHeader( QVBoxLayout* layout )
     auto* headerLayout = new QHBoxLayout();
     headerLayout->setSpacing( 12 );
 
-    // Logo - try installed location first, then fall back to current directory
-    const QString logoPath
-        = resolveExistingPath( { "/usr/share/pixmaps/archer.png", QDir::currentPath() + "/assets/archer.png" } );
-    if ( !logoPath.isEmpty() )
+    // Logo, from the compiled-in resources.
+    const QPixmap pixmap( ":/assets/archer.png" );
+    if ( !pixmap.isNull() )
     {
         auto* logoLabel = new QLabel();
-        QPixmap pixmap( logoPath );
         auto scaledPixmap = pixmap.scaled( LOGO_SIZE, LOGO_SIZE, Qt::KeepAspectRatio, Qt::SmoothTransformation );
         logoLabel->setPixmap( scaledPixmap );
         headerLayout->addWidget( logoLabel );
@@ -375,11 +346,11 @@ WelcomeWindow::addProjectInformationSection( QVBoxLayout* layout )
     connect( websiteBtn, &QPushButton::clicked, this, &WelcomeWindow::onWebsite );
     grid->addWidget( websiteBtn, 0, 0 );
 
-    auto* githubBtn = createButtonWithIcon( "GitHub  ", "assets/github.svg", true );
+    auto* githubBtn = createButtonWithIcon( "GitHub  ", ":/assets/github.svg", true );
     connect( githubBtn, &QPushButton::clicked, this, &WelcomeWindow::onGithub );
     grid->addWidget( githubBtn, 0, 1 );
 
-    auto* discordBtn = createButtonWithIcon( "Discord ", "assets/discord.svg", true );
+    auto* discordBtn = createButtonWithIcon( "Discord ", ":/assets/discord.svg", true );
     connect( discordBtn, &QPushButton::clicked, this, &WelcomeWindow::onDiscord );
     grid->addWidget( discordBtn, 1, 0 );
 
@@ -428,24 +399,10 @@ WelcomeWindow::createButtonWithIcon( const QString& label, const QString& iconNa
     // Set icon
     if ( fromFile )
     {
-        // Use search path prefix if iconName doesn't already have it
-        QString iconPath = iconName;
-        if ( !iconPath.startsWith( "assets:" ) )
+        // iconName is a Qt resource path, e.g. ":/assets/github.svg".
+        if ( QFile::exists( iconName ) )
         {
-            // Strip leading 'assets/' if present since we use the 'assets:' search path
-            if ( iconPath.startsWith( "assets/" ) )
-            {
-                iconPath = "assets:" + iconPath.mid( 7 );
-            }
-            else
-            {
-                iconPath = "assets:" + iconPath;
-            }
-        }
-
-        if ( QFile::exists( iconPath ) )
-        {
-            button->setIcon( QIcon( iconPath ) );
+            button->setIcon( QIcon( iconName ) );
             button->setIconSize( QSize( ICON_SIZE, ICON_SIZE ) );
         }
     }
