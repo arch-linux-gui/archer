@@ -87,6 +87,15 @@ install(FILES archer.desktop
     DESTINATION share/applications
 )
 
+# Also install it as the system-wide XDG autostart entry, so Archer starts on the live ISO and for
+# every new user. Users opt out with a per-user override (see src/utils/Autostart.h). The FULL
+# variable matters: GNUInstallDirs maps prefix /usr to /etc, while a relative "etc" would land in
+# /usr/etc, which no desktop reads.
+include(GNUInstallDirs)
+install(FILES archer.desktop
+    DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/xdg/autostart
+)
+
 # Install license
 install(FILES LICENSE
     DESTINATION share/licenses/archer
