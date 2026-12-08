@@ -215,9 +215,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   wait behind a full build to be reported) now that the whole tree has been brought into
   `.clang-format` compliance (see below). `release.yml` gained a `package` job (`needs: [build,
   release]`, since the git tag the PKGBUILD's source pins to only exists once the `release` job
-  creates it) that builds the `.pkg.tar.zst` in a clean chroot via `devtools`' `extra-x86_64-build`
-  (not a bare `makepkg` in the already-populated CI container, so the `depends` list is verified
-  against a minimal base) and attaches it to the GitHub Release alongside the existing raw
+  creates it) that builds the `.pkg.tar.zst` with `makepkg --syncdeps` as an unprivileged user in
+  the job's own fresh `archlinux` container (which starts from base, so it is already clean; a
+  devtools chroot can't run there, since systemd-nspawn fails inside the container) and attaches it to the GitHub Release alongside the existing raw
   `tar.gz`. Marked `continue-on-error: true` and gated on the release job having already
   succeeded, so a package-build failure is reported but never blocks the plain-binary release.
 

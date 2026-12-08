@@ -121,25 +121,26 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # Optional/best-effort: builds a pacman-ingestible .pkg.tar.zst from PKGBUILD, in a clean
-  # chroot (via devtools' extra-x86_64-build) rather than the already-populated container, so
-  # the dependency list is verified against a minimal base. A failure here is reported but
-  # never blocks the plain-binary release above, which has already completed by this point.
+  # Optional/best-effort: builds a pacman-ingestible .pkg.tar.zst from PKGBUILD with plain
+  # makepkg. The job's archlinux container is created fresh for this run and starts from
+  # base, so it already gives the clean build environment a devtools chroot gives on a
+  # developer machine (systemd-nspawn also doesn't work inside the CI container). A failure
+  # here is reported but never blocks the plain-binary release above, which has already
+  # completed by this point.
   package:
     needs: [build, release]
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
-      options: --privileged
     if: needs.build.outputs.should_release == 'true'
     continue-on-error: true
     permissions:
       contents: write
     steps:
-      - name: Install devtools
+      - name: Install build tools
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed devtools base-devel git
+          pacman -S --noconfirm --needed base-devel git
 
       - name: Checkout code
         uses: actions/checkout@v4
@@ -170,14 +171,16 @@ jobs:
           echo "builduser ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
           chown -R builduser:builduser "$GITHUB_WORKSPACE"
 
-      - name: Build package in a clean chroot
+      # makepkg refuses to run as root; --syncdeps installs depends, makedepends and
+      # checkdepends through the build user's passwordless sudo, and check() runs the tests.
+      - name: Build package
         working-directory: ${{ github.workspace }}
-        run: su builduser -c "cd '$GITHUB_WORKSPACE' && extra-x86_64-build"
+        run: su builduser -c "cd '$GITHUB_WORKSPACE' && makepkg --syncdeps --noconfirm --cleanbuild"
 
       - name: Locate built package
         id: locate_pkg
         run: |
-          pkgfile=$(ls archer-*.pkg.tar.zst | head -n1)
+          pkgfile=$(ls archer-*.pkg.tar.zst | grep -v -- '-debug-' | head -n1)
           echo "pkgfile=$pkgfile" >> "$GITHUB_OUTPUT"
 
       - name: Upload package artifact
