@@ -1,43 +1,53 @@
 #ifndef UPDATES_H
 #define UPDATES_H
 
+#include "ProcessRunner.h"
+
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <atomic>
-#include <thread>
 
 namespace Updates
 {
 
-// Pure: the pacman arguments for a full system upgrade (-Syu) / the same upgrade after a forced
-// database refresh (-Syyu). There is deliberately no refresh-only (-Syy) variant: refreshing the
-// databases without upgrading leaves the system open to partial upgrades. DE-agnostic -
-// both run via pkexec (see Runner), which already talks to whichever polkit agent the desktop
-// environment provides, so there's no per-DE dispatch needed here.
+// The program that elevates (pkexec) and the only program it is asked to run as root.
+QString pkexecProgram();
+QString helperProgram();
+
+// Pure: archer-helper's arguments for a full system upgrade (verb system-update, i.e.
+// pacman -Syu) / the same upgrade after a forced database refresh (refresh-update, -Syyu).
+// There is deliberately no refresh-only (-Syy) variant: refreshing the databases without
+// upgrading leaves the system open to partial upgrades. DE-agnostic: pkexec talks to whichever
+// polkit agent the desktop environment provides.
 QStringList updateArgs();
 QStringList syncArgs();
 
-// Runs `pkexec pacman <args>` in a background thread, streaming merged stdout/stderr
-// line-by-line via lineOutput() and emitting finished(exitCode) when the process exits. Handles
-// one operation at a time - start() while already running is a no-op.
+// Runs `pkexec archer-helper <args>` asynchronously (see ProcessRunner), one operation at a
+// time. Used for the system update buttons and by MirrorlistPage. pkexec is only ever asked to
+// run the helper; what the helper accepts is checked on the root side (src/helper).
 class Runner : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit Runner( QObject* parent = nullptr );
+    // pkexec and helper are pkexecProgram() and helperProgram() except in tests.
+    explicit Runner( QObject* parent = nullptr,
+                     const QString& pkexec = pkexecProgram(),
+                     const QString& helper = helperProgram() );
 
-    bool isRunning() const;
-    void start( const QStringList& pacmanArgs );
+    [[nodiscard]] bool isRunning() const;
+
+    // Returns false, without starting anything, if an operation is already running.
+    [[nodiscard]] bool start( const QStringList& helperArgs );
 
 Q_SIGNALS:
     void lineOutput( const QString& line );
-    void finished( int exitCode );
+    void finished( const ProcessRunner::Result& result );
 
 private:
-    std::atomic< bool > running { false };
-    std::jthread thread;
+    QString pkexec;
+    QString helper;
+    ProcessRunner* runner = nullptr;
 };
 
 }  // namespace Updates

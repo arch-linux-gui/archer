@@ -6,6 +6,8 @@
 #include <QTimer>
 #include <memory>
 
+#include "utils/ProcessRunner.h"
+
 class QCheckBox;
 class QFrame;
 class QLabel;
@@ -97,7 +99,7 @@ private:
     void onDiscord();
     void checkCalamaresStatus();
     void onUpdatesLineOutput( const QString& line );
-    void onUpdatesFinished( int exitCode );
+    void onUpdatesFinished( const ProcessRunner::Result& result );
 
     // Starts an Updates::Runner operation (system upgrade, optionally after a forced refresh) with the shared
     // "already running" guard, activity log entry, toast, and log-panel auto-expand.

@@ -29,11 +29,15 @@ add_executable(archer_tests
     ${CMAKE_SOURCE_DIR}/src/utils/themes/xfce.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Resolution.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Updates.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/ProcessRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/dialogs/MirrorListParsing.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Autostart.cpp
 )
 
-target_compile_definitions(archer_tests PRIVATE ENABLE_TEST_HOOKS)
+target_compile_definitions(archer_tests PRIVATE
+    ENABLE_TEST_HOOKS
+    ARCHER_HELPER_PATH="${ARCHER_HELPER_PATH}"
+)
 
 target_include_directories(archer_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src
@@ -50,3 +54,23 @@ target_link_libraries(archer_tests PRIVATE
 
 include(Catch)
 catch_discover_tests(archer_tests)
+
+# ProcessRunner / Updates::Runner need an event loop and QSignalSpy, so they get a Qt Test
+# binary. Each test writes its own fake pkexec script into a QTemporaryDir and injects its
+# path; nothing on the host (no real pkexec, no PATH lookup) is involved.
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(archer_runner_tests
+    qt/test_process_runner.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/ProcessRunner.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/Updates.cpp
+)
+target_compile_definitions(archer_runner_tests PRIVATE ARCHER_HELPER_PATH="${ARCHER_HELPER_PATH}")
+target_include_directories(archer_runner_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(archer_runner_tests PRIVATE
+    Qt6::Core
+    Qt6::Test
+    spdlog::spdlog
+    fmt::fmt
+    archer_helper_core
+)
+add_test(NAME archer_runner_tests COMMAND archer_runner_tests)

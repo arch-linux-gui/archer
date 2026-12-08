@@ -1,99 +1,54 @@
 #include "Updates.h"
 
-#include <spdlog/spdlog.h>
-
-#include <QMetaObject>
-#include <QProcess>
-#include <QProcessEnvironment>
+#include "HelperProtocol.h"
 
 namespace Updates
 {
 
+QString
+pkexecProgram()
+{
+    return QStringLiteral( "/usr/bin/pkexec" );
+}
+
+QString
+helperProgram()
+{
+    return QStringLiteral( ARCHER_HELPER_PATH );
+}
+
 QStringList
 updateArgs()
 {
-    return { "pacman", "--noconfirm", "-Syu" };
+    return { QString::fromLatin1( HelperProtocol::kVerbSystemUpdate ) };
 }
 
 QStringList
 syncArgs()
 {
-    return { "pacman", "--noconfirm", "-Syyu" };
+    return { QString::fromLatin1( HelperProtocol::kVerbRefreshUpdate ) };
 }
 
-Runner::Runner( QObject* parent )
+Runner::Runner( QObject* parent, const QString& pkexec, const QString& helper )
     : QObject( parent )
+    , pkexec( pkexec )
+    , helper( helper )
+    , runner( new ProcessRunner( this ) )
 {
+    connect( runner, &ProcessRunner::lineOutput, this, &Runner::lineOutput );
+    connect( runner, &ProcessRunner::finished, this, &Runner::finished );
 }
 
 bool
 Runner::isRunning() const
 {
-    return running.load();
+    return runner->isRunning();
 }
 
-void
-Runner::start( const QStringList& pacmanArgs )
+bool
+Runner::start( const QStringList& helperArgs )
 {
-    if ( running.load() )
-    {
-        spdlog::warn( "Updates::Runner::start() called while already running; ignoring" );
-        return;
-    }
-
-    running = true;
-
-    // jthread requests-stop-and-joins any previous one on assignment, matching MirrorlistPage's
-    // update thread.
-    thread = std::jthread(
-        [ this, pacmanArgs ]( std::stop_token )
-        {
-            // Clean environment to avoid Qt library conflicts, same as MirrorlistPage's reflector
-            // call and the old KDE-specific terminal launch this replaces.
-            auto env = QProcessEnvironment::systemEnvironment();
-            env.remove( "LD_LIBRARY_PATH" );
-            env.remove( "QT_PLUGIN_PATH" );
-            env.remove( "QT_QPA_PLATFORM_THEME" );
-
-            spdlog::debug( "Executing: pkexec {}", pacmanArgs.join( " " ).toStdString() );
-
-            QProcess process;
-            process.setProcessEnvironment( env );
-            process.setProcessChannelMode( QProcess::MergedChannels );
-            process.start( "pkexec", pacmanArgs );
-            process.waitForStarted();
-
-            while ( process.state() != QProcess::NotRunning || process.canReadLine() )
-            {
-                if ( process.canReadLine() )
-                {
-                    const QString line = QString::fromUtf8( process.readLine() ).trimmed();
-                    if ( !line.isEmpty() )
-                    {
-                        QMetaObject::invokeMethod( this, "lineOutput", Qt::QueuedConnection, Q_ARG( QString, line ) );
-                    }
-                }
-                else
-                {
-                    process.waitForReadyRead( 100 );
-                }
-            }
-
-            while ( process.canReadLine() )
-            {
-                const QString line = QString::fromUtf8( process.readLine() ).trimmed();
-                if ( !line.isEmpty() )
-                {
-                    QMetaObject::invokeMethod( this, "lineOutput", Qt::QueuedConnection, Q_ARG( QString, line ) );
-                }
-            }
-
-            const int exitCode = process.exitCode();
-            spdlog::debug( "pacman process completed with exit code: {}", exitCode );
-
-            running = false;
-            QMetaObject::invokeMethod( this, "finished", Qt::QueuedConnection, Q_ARG( int, exitCode ) );
-        } );
+    return runner->start( pkexec, QStringList { helper } + helperArgs );
 }
 
 }  // namespace Updates

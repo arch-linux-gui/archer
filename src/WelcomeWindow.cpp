@@ -681,10 +681,14 @@ WelcomeWindow::startUpdatesOperation( const QString& label, const QStringList& p
 {
     if ( updatesRunner->isRunning() )
     {
-        showToast( "An update is already running" );
+        showToast( tr( "An update is already running" ) );
         return;
     }
 
+    if ( !updatesRunner->start( pacmanArgs ) )
+    {
+        return;
+    }
     currentUpdatesOperationLabel = label;
 
     if ( updateSystemButton )
@@ -702,22 +706,20 @@ WelcomeWindow::startUpdatesOperation( const QString& label, const QStringList& p
         toggleLogSection();
     }
 
-    appendActivityLog( QString( "%1 started." ).arg( label ) );
-    showToast( QString( "%1..." ).arg( label ) );
-
-    updatesRunner->start( pacmanArgs );
+    appendActivityLog( tr( "%1 started." ).arg( label ) );
+    showToast( tr( "%1..." ).arg( label ) );
 }
 
 void
 WelcomeWindow::onUpdateSystem()
 {
-    startUpdatesOperation( "System update", Updates::updateArgs() );
+    startUpdatesOperation( tr( "System update" ), Updates::updateArgs() );
 }
 
 void
 WelcomeWindow::onSyncRepositories()
 {
-    startUpdatesOperation( "Forced refresh and update", Updates::syncArgs() );
+    startUpdatesOperation( tr( "Forced refresh and update" ), Updates::syncArgs() );
 }
 
 void
@@ -727,7 +729,7 @@ WelcomeWindow::onUpdatesLineOutput( const QString& line )
 }
 
 void
-WelcomeWindow::onUpdatesFinished( int exitCode )
+WelcomeWindow::onUpdatesFinished( const ProcessRunner::Result& result )
 {
     if ( updateSystemButton )
     {
@@ -738,15 +740,16 @@ WelcomeWindow::onUpdatesFinished( int exitCode )
         syncRepositoriesButton->setEnabled( true );
     }
 
-    if ( exitCode == 0 )
+    const QString summary = tr( "%1 %2." ).arg( currentUpdatesOperationLabel, ProcessRunner::describe( result ) );
+    appendActivityLog( summary );
+    if ( result.outcome == ProcessRunner::Outcome::Success )
     {
-        appendActivityLog( QString( "%1 completed successfully." ).arg( currentUpdatesOperationLabel ) );
-        showToast( QString( "%1 complete" ).arg( currentUpdatesOperationLabel ) );
+        showToast( tr( "%1 complete" ).arg( currentUpdatesOperationLabel ) );
     }
     else
     {
-        appendActivityLog( QString( "%1 failed (exit code %2)." ).arg( currentUpdatesOperationLabel ).arg( exitCode ) );
-        showToast( QString( "%1 failed" ).arg( currentUpdatesOperationLabel ) );
+        spdlog::error( "{}", summary.toStdString() );
+        showToast( summary );
     }
 }
 
