@@ -10,11 +10,10 @@ license=('MIT')
 # `depends` covers only what's needed regardless of desktop environment: polkit (pkexec runs
 # /usr/lib/archer/archer-helper, the only thing Archer runs as root, for the system update and
 # mirrorlist buttons; the package installs its polkit action), xdg-open (social links),
-# reflector (mirrorlist update), and this app's own Qt6/logging libraries. Desktop-environment-specific tools
-# (theme switching, display settings, terminal emulators) are `optdepends` instead of
-# `depends`, since a KDE install has no use for the Xfce/GNOME tooling and vice versa, and
-# every supported ALG edition already ships its own DE's tools as part of the desktop
-# install itself.
+# reflector (mirrorlist update), and this app's own Qt6/logging libraries. Desktop-environment-
+# specific tools (theme switching, display settings) are `optdepends` instead of `depends`,
+# since a KDE install has no use for the Xfce/GNOME tooling and vice versa, and every
+# supported ALG edition already ships its own DE's tools as part of the desktop install.
 depends=(
     'qt6-base'
     'spdlog'
@@ -22,24 +21,22 @@ depends=(
     'polkit'    # pkexec + org.arkalinuxgui.archer.policy
     'xdg-utils' # xdg-open
     'reflector'
-    'sudo'
 )
 makedepends=('cmake' 'git')
 checkdepends=('catch2')
 optdepends=(
     'explorer: the ALG app store (Launch App Store button)'
-    'plasma-workspace: KDE Plasma theme switching and display settings (kcmshell6, qdbus6, lookandfeeltool, plasma-apply-colorscheme, plasma-apply-cursortheme)'
+    'plasma-workspace: KDE Plasma theme switching (plasma-apply-lookandfeel, plasma-apply-colorscheme, plasma-apply-desktoptheme, plasma-apply-cursortheme)'
     'kconfig: KDE Plasma theme switching (kwriteconfig6)'
-    'konsole: KDE Plasma system-update terminal'
-    'plasma6-themes-qogir-git: ALG theme KDE Plasma color scheme (Qogir)'
+    'qt6-tools: KDE Plasma window decoration reload (qdbus6)'
+    'kcmutils: KDE Plasma display settings (kcmshell6)'
+    'alg-plasma-settings: ALG theme KDE Plasma colors, window decorations and Plasma style (Qogir)'
     'gnome-control-center: GNOME display settings'
-    'gnome-console: GNOME system-update terminal (kgx)'
     'glib2: GNOME theme switching (gsettings)'
     'orchis-theme: ALG theme GNOME GTK/shell theme (Orchis Red)'
     'xfconf: Xfce theme switching (xfconf-query)'
     'xfce4-settings: Xfce display settings (xfce4-display-settings)'
-    'xfce4-terminal: Xfce system-update terminal'
-    'qogir-gtk-theme: ALG theme Xfce GTK/window-manager theme (Qogir)'
+    'alg-qogir-theme: ALG theme Xfce GTK/window-manager theme (Qogir)'
     'tela-circle-icon: ALG theme icons (theme selector, all desktop environments)'
     'mcmojave-cursors: ALG theme cursor (theme selector, KDE Plasma and Xfce)'
     'vimix-cursors: ALG theme cursor (theme selector, GNOME)'
