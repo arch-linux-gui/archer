@@ -106,8 +106,8 @@ KDETheme::Locations::forCurrentUser()
     return result;
 }
 
-KDETheme::KDETheme( Locations locations )
-    : locations( std::move( locations ) )
+KDETheme::KDETheme( Locations configLocations )
+    : locations( std::move( configLocations ) )
 {
 }
 

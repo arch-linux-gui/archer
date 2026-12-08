@@ -48,8 +48,8 @@ GNOMETheme::configFor( const QString& id )
     return nullptr;
 }
 
-GNOMETheme::GNOMETheme( QString gsettings )
-    : gsettings( std::move( gsettings ) )
+GNOMETheme::GNOMETheme( QString gsettingsProgram )
+    : gsettings( std::move( gsettingsProgram ) )
 {
 }
 

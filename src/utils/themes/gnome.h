@@ -14,8 +14,8 @@ class GNOMETheme : public ThemeManager
     Q_DECLARE_TR_FUNCTIONS( GNOMETheme )
 
 public:
-    // `gsettings` is the program to run; tests pass a fake one.
-    explicit GNOMETheme( QString gsettings = QStringLiteral( "gsettings" ) );
+    // `gsettingsProgram` is the program to run; tests pass a fake one.
+    explicit GNOMETheme( QString gsettingsProgram = QStringLiteral( "gsettings" ) );
 
     QVector< ThemePreset > availablePresets() const override;
     QString algThemeNote() const override;

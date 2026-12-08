@@ -14,8 +14,8 @@ class XFCETheme : public ThemeManager
     Q_DECLARE_TR_FUNCTIONS( XFCETheme )
 
 public:
-    // `xfconfQuery` is the program to run; tests pass a fake one.
-    explicit XFCETheme( QString xfconfQuery = QStringLiteral( "xfconf-query" ) );
+    // `xfconfQueryProgram` is the program to run; tests pass a fake one.
+    explicit XFCETheme( QString xfconfQueryProgram = QStringLiteral( "xfconf-query" ) );
 
     QVector< ThemePreset > availablePresets() const override;
     QString algThemeNote() const override;

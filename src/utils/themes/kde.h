@@ -27,7 +27,7 @@ public:
         static Locations forCurrentUser();
     };
 
-    explicit KDETheme( Locations locations = Locations::forCurrentUser() );
+    explicit KDETheme( Locations configLocations = Locations::forCurrentUser() );
 
     QVector< ThemePreset > availablePresets() const override;
     QString algThemeNote() const override;

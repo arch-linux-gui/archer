@@ -37,8 +37,8 @@ XFCETheme::configFor( const QString& id )
     return nullptr;
 }
 
-XFCETheme::XFCETheme( QString xfconfQuery )
-    : xfconfQuery( std::move( xfconfQuery ) )
+XFCETheme::XFCETheme( QString xfconfQueryProgram )
+    : xfconfQuery( std::move( xfconfQueryProgram ) )
 {
 }
 
