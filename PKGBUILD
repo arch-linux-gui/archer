@@ -7,8 +7,8 @@ arch=('x86_64')
 url="https://github.com/arch-linux-gui/archer"
 license=('MIT')
 
-# `depends` covers only what's needed regardless of desktop environment: pkexec (autostart
-# removal, reflector), xdg-open (social links), reflector/sudo (mirrorlist update, system
+# `depends` covers only what's needed regardless of desktop environment: pkexec (mirrorlist
+# update, system update), xdg-open (social links), reflector/sudo (mirrorlist update, system
 # update), and this app's own Qt6/logging libraries. Desktop-environment-specific tools
 # (theme switching, display settings, terminal emulators) are `optdepends` instead of
 # `depends`, since a KDE install has no use for the Xfce/GNOME tooling and vice versa, and
