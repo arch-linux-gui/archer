@@ -12,6 +12,7 @@ class GNOMETheme : public ThemeManager
 public:
     GNOMETheme();
     QVector< ThemePreset > availablePresets() const override;
+    QString algThemeNote() const override;
     QString currentPresetId() override;
     void applyPreset( const QString& id ) override;
 

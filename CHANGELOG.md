@@ -21,9 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - New `ThemePage`: the theme-selector UI this milestone actually needed, built on the
     `Themes::ThemeManager` preset backend (`availablePresets()`/`currentPresetId()`/
     `applyPreset()` — KDE Breeze/Qogir, GNOME Adwaita/Orchis Red, Xfce Adwaita/Qogir, each with
-    McMojave cursors + Tela Circle icons on the ALG side). Presents every preset the active
-    `ThemeManager` reports as a grid of preview cards grouped by family, with an explicit
-    Cancel/Apply confirmation bar rather than instant-apply, matching the mockup.
+    Tela Circle icons and McMojave cursors (Vimix on GNOME) on the ALG side; the page's note under
+    the ALG family comes from `ThemeManager::algThemeNote()`, so it names the right cursors per
+    desktop). Presents every preset the active `ThemeManager` reports as a grid of preview cards
+    grouped by family, with an explicit Cancel/Apply confirmation bar rather than instant-apply, matching the mockup.
   - New `src/dialogs/PageChrome.h`: the "‹ Back / title" bar shared by all three non-home pages,
     factored out once it was clearly the same widget four times over (Mirrorlist's two sub-views,
     Theme, About). Sets its own stylesheet directly rather than relying on the app-wide one, since
@@ -75,9 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - `PKGBUILD` `optdepends` gained the actual runtime packages this introduces:
     `plasma6-themes-qogir-git` (KDE Qogir color scheme), `qogir-gtk-theme` (Xfce Qogir GTK theme),
     `orchis-theme` (GNOME, now in Arch's official `extra` repo), and the shared
-    `tela-circle-icon-theme`/`mcmojave-cursors` (icons/cursor across all three DEs) — none of these
-    were previously listed even though `GNOMETheme` was already applying Orchis Red/Tela-circle
-    before this change.
+    `tela-circle-icon` (icons, all three DEs; from [alg-repo]), `mcmojave-cursors` (KDE/Xfce
+    cursor) and `vimix-cursors` (GNOME cursor) — none of these were previously listed even though
+    `GNOMETheme` was already applying Orchis Red/Tela-circle before this change.
 - `KDETheme::applyPreset()` expanded from 2 settings (color scheme, window decoration) to all 7
   categories System Settings' Appearance page exposes, per an explicit per-preset spec (Global
   Theme, Colors, Application Style, Plasma Style, Window Decorations, Icons, Pointers), grounded

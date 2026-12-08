@@ -39,8 +39,9 @@ optdepends=(
     'xfce4-settings: Xfce display settings (xfce4-display-settings)'
     'xfce4-terminal: Xfce system-update terminal'
     'qogir-gtk-theme: ALG theme Xfce GTK/window-manager theme (Qogir)'
-    'tela-circle-icon-theme: ALG theme icons (theme selector, all desktop environments)'
-    'mcmojave-cursors: ALG theme cursor (theme selector, all desktop environments)'
+    'tela-circle-icon: ALG theme icons (theme selector, all desktop environments)'
+    'mcmojave-cursors: ALG theme cursor (theme selector, KDE Plasma and Xfce)'
+    'vimix-cursors: ALG theme cursor (theme selector, GNOME)'
 )
 
 # archer was packaged as alg-welcome up to 3.x.

@@ -257,7 +257,7 @@ ThemePage::rebuildCards()
 
             if ( currentFamily == "ALG Themes" )
             {
-                auto* note = new QLabel( "Includes McMojave cursors and Tela Circle icons." );
+                auto* note = new QLabel( themeManager->algThemeNote() );
                 note->setObjectName( "themeNote" );
                 familySection->addWidget( note );
             }

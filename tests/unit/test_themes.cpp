@@ -142,3 +142,10 @@ TEST_CASE( "XFCETheme::availablePresets offers Adwaita and Qogir, light and dark
     CHECK( presets[ 2 ].displayName == "Qogir Light" );
     CHECK( presets[ 3 ].displayName == "Qogir Dark" );
 }
+
+TEST_CASE( "ALG theme note names the cursor theme each desktop's ALG presets apply", "[themes]" )
+{
+    CHECK( Themes::KDETheme().algThemeNote() == "Includes McMojave cursors and Tela Circle icons." );
+    CHECK( Themes::GNOMETheme().algThemeNote() == "Includes Vimix cursors and Tela Circle icons." );
+    CHECK( Themes::XFCETheme().algThemeNote() == "Includes McMojave cursors and Tela Circle icons." );
+}

@@ -77,6 +77,12 @@ GNOMETheme::availablePresets() const
 }
 
 QString
+GNOMETheme::algThemeNote() const
+{
+    return "Includes Vimix cursors and Tela Circle icons.";
+}
+
+QString
 GNOMETheme::currentPresetId()
 {
     const auto colorScheme = getGSetting( "org.gnome.desktop.interface", "color-scheme" );

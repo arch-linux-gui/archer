@@ -193,6 +193,12 @@ KDETheme::availablePresets() const
 }
 
 QString
+KDETheme::algThemeNote() const
+{
+    return "Includes McMojave cursors and Tela Circle icons.";
+}
+
+QString
 KDETheme::currentPresetId()
 {
     const auto package = getLookAndFeelPackage();

@@ -12,6 +12,7 @@ class XFCETheme : public ThemeManager
 public:
     XFCETheme();
     QVector< ThemePreset > availablePresets() const override;
+    QString algThemeNote() const override;
     QString currentPresetId() override;
     void applyPreset( const QString& id ) override;
 

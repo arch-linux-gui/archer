@@ -32,6 +32,9 @@ public:
 
     // Pure: the four presets this DE supports, in display order.
     virtual QVector< ThemePreset > availablePresets() const = 0;
+    // Pure: the one-line note shown under the "ALG Themes" family, naming the cursor and icon
+    // themes this DE's ALG presets apply (they differ per edition, e.g. GNOME uses Vimix cursors).
+    virtual QString algThemeNote() const = 0;
     // Reads live desktop state to determine which preset (if any) is currently active.
     virtual QString currentPresetId() = 0;
     virtual void applyPreset( const QString& id ) = 0;

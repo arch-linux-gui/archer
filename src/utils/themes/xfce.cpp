@@ -40,6 +40,12 @@ XFCETheme::availablePresets() const
 }
 
 QString
+XFCETheme::algThemeNote() const
+{
+    return "Includes McMojave cursors and Tela Circle icons.";
+}
+
+QString
 XFCETheme::getXsettingsThemeName()
 {
     const auto theme = getXfconfValue( "xsettings", "/Net/ThemeName" );
