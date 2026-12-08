@@ -20,15 +20,9 @@ TEST_CASE( "isCalamaresRunning reflects the in-process test hook", "[extras][cal
     CHECK_FALSE( Extras::isCalamaresRunning() );
 }
 
-TEST_CASE( "isCalamaresRunning detecting a real installed Calamares", "[extras][calamares]" )
+TEST_CASE( "runCalamaresIfLiveISO does nothing off the live ISO", "[extras][calamares]" )
 {
-    if ( !QFile::exists( "/usr/bin/calamares" ) )
-    {
-        SKIP( "calamares is not installed in this environment; cannot exercise the real-probe "
-              "path against the actual binary (launching the real GUI installer from a test is "
-              "out of scope anyway — see the isProcessRunning tests below for generic coverage "
-              "of the underlying /proc probe)." );
-    }
+    CHECK_FALSE( Extras::runCalamaresIfLiveISO( false ) );
 }
 
 TEST_CASE( "isProcessRunning detects and stops detecting a real OS process", "[extras][process]" )

@@ -668,8 +668,14 @@ WelcomeWindow::checkCalamaresStatus()
 void
 WelcomeWindow::onInstallAlg()
 {
-    Extras::runCalamaresIfLiveISO( isLiveISO );
-    showToast( "Launching installer..." );
+    if ( !Extras::runCalamaresIfLiveISO( isLiveISO ) )
+    {
+        showToast( tr( "Could not launch the installer" ) );
+        checkCalamaresStatus();
+        return;
+    }
+    showToast( tr( "Launching installer..." ) );
+    checkCalamaresStatus();
 }
 
 void

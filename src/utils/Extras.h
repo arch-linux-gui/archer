@@ -15,7 +15,10 @@ bool checkIfLiveISO();
 bool isProcessRunning( const QString& processName );
 
 bool isCalamaresRunning();
-void runCalamaresIfLiveISO( bool isLiveISO );
+
+// Starts /etc/calamares/launch.sh detached (no shell string, no thread). Returns false if not on
+// the live ISO, if Calamares is already running, or if the start failed.
+bool runCalamaresIfLiveISO( bool isLiveISO );
 #ifdef ENABLE_TEST_HOOKS
 // Test-only helper to simulate Calamares state (available only when ENABLE_TEST_HOOKS is defined)
 void setCalamaresRunningForTest( bool running );

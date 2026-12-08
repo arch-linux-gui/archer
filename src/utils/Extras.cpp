@@ -4,15 +4,37 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
-#include <mutex>
-#include <thread>
+
+#include <chrono>
 
 namespace
 {
-std::atomic< bool > calamaresRunning { false };
-std::mutex calamaresLock;
+
+constexpr const char* kCalamaresLauncher = "/etc/calamares/launch.sh";
+
+// launch.sh asks for authentication before Calamares appears in /proc; for this long after a
+// launch the installer counts as running, so a second click doesn't start it twice.
+constexpr std::chrono::seconds kLaunchGracePeriod { 15 };
+
+std::atomic< bool > calamaresRunningForTest { false };
+std::atomic< std::chrono::steady_clock::rep > lastLaunch { 0 };
+std::atomic< bool > launched { false };
+
+bool
+withinLaunchGracePeriod()
+{
+    if ( !launched.load() )
+    {
+        return false;
+    }
+    const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto elapsed = std::chrono::steady_clock::duration( now - lastLaunch.load() );
+    return elapsed < kLaunchGracePeriod;
+}
+
 }  // namespace
 
 namespace Extras
@@ -71,66 +93,48 @@ isProcessRunning( const QString& processName )
 bool
 isCalamaresRunning()
 {
-    // OR the in-process flag (set around this app's own launch of Calamares) with a real OS
-    // process probe, so a Calamares instance started outside this app's own launch path (or
-    // still running across an app restart) is still detected correctly.
-    return calamaresRunning.load() || isProcessRunning( "calamares" );
+    // The real OS probe ("launch.sh" is the script's comm while it runs, "calamares" the
+    // installer's), plus the grace period after this app's own launch and the test hook.
+    return calamaresRunningForTest.load() || withinLaunchGracePeriod() || isProcessRunning( "calamares" )
+        || isProcessRunning( "launch.sh" );
 }
 
 #ifdef ENABLE_TEST_HOOKS
 void
 setCalamaresRunningForTest( bool running )
 {
-    std::lock_guard< std::mutex > lock( calamaresLock );
-    calamaresRunning = running;
+    calamaresRunningForTest = running;
 }
 #endif
 
-void
+bool
 runCalamaresIfLiveISO( bool isLiveISO )
 {
-
     if ( !isLiveISO )
     {
-        return;
+        return false;
     }
-
+    if ( isCalamaresRunning() )
     {
-        std::lock_guard< std::mutex > lock( calamaresLock );
-        if ( calamaresRunning )
-        {
-            spdlog::debug( "Calamares is already running" );
-            return;
-        }
-        calamaresRunning = true;
+        spdlog::debug( "Calamares is already running" );
+        return false;
     }
 
-    // Run in separate thread to avoid blocking UI
-    std::thread(
-        []
-        {
-            QProcess process;
-            process.start( "bash", QStringList() << "-c" << "/etc/calamares/launch.sh" );
-            process.waitForFinished( -1 );  // Wait indefinitely
+    // alg-theme-cala-config installs launch.sh with mode 755 and a #!/usr/bin/bash line; should
+    // the mode ever be lost, run the same constant path through bash instead of failing.
+    const QString launcher = QString::fromLatin1( kCalamaresLauncher );
+    const bool executable = QFileInfo( launcher ).isExecutable();
+    const QString program = executable ? launcher : QStringLiteral( "/usr/bin/bash" );
+    const QStringList args = executable ? QStringList() : QStringList { launcher };
 
-            if ( process.exitCode() != 0 )
-            {
-                spdlog::error( "Calamares exit code: {}", process.exitCode() );
-                spdlog::error( "Calamares stderr: {}",
-                               QString::fromUtf8( process.readAllStandardError() ).toStdString() );
-            }
-            else
-            {
-                spdlog::debug( "Calamares stdout: {}",
-                               QString::fromUtf8( process.readAllStandardOutput() ).toStdString() );
-            }
-
-            {
-                std::lock_guard< std::mutex > lock( calamaresLock );
-                calamaresRunning = false;
-            }
-        } )
-        .detach();
+    if ( !QProcess::startDetached( program, args ) )
+    {
+        spdlog::error( "Could not start {}", kCalamaresLauncher );
+        return false;
+    }
+    lastLaunch = std::chrono::steady_clock::now().time_since_epoch().count();
+    launched = true;
+    return true;
 }
 
 }  // namespace Extras
