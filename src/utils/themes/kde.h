@@ -28,8 +28,8 @@ private:
     static constexpr const char* DEFAULT_COLOR_SCHEME = "org.kde.breeze.desktop";
 
     // Every setting System Settings' Appearance page exposes, applied explicitly per preset
-    // rather than relying solely on lookandfeeltool's bundle - which, e.g., doesn't reset the
-    // cursor theme the way this app wants (see PresetConfig::cursorTheme).
+    // rather than relying solely on lookandfeeltool's bundle, whose values any explicit user
+    // setting still overrides.
     struct PresetConfig
     {
         QString lookAndFeel;  // lookandfeeltool package id; empty to skip (ALG presets set

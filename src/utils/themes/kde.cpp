@@ -31,14 +31,16 @@ liveRefreshIconTheme( const QString& iconTheme )
 }  // namespace
 
 // clang-format off
+// Breeze values match Plasma's own look-and-feel defaults
+// (/usr/share/plasma/look-and-feel/org.kde.breeze{,dark}.desktop/contents/defaults).
 const KDETheme::PresetConfig KDETheme::DEFAULT_LIGHT_CONFIG = {
-    "org.kde.breeze.desktop", "BreezeLight", "Breeze", "breeze-light",
-    "org.kde.breeze", "", "breeze", "breeze_cursors"
+    "org.kde.breeze.desktop", "BreezeLight", "Breeze", "default",
+    "org.kde.breeze", "Breeze", "breeze", "breeze_cursors"
 };
 
 const KDETheme::PresetConfig KDETheme::DEFAULT_DARK_CONFIG = {
-    "org.kde.breezedark.desktop", "BreezeDark", "Breeze", "breeze-dark",
-    "org.kde.breeze", "", "breeze-dark", "Breeze_Light"
+    "org.kde.breezedark.desktop", "BreezeDark", "Breeze", "default",
+    "org.kde.breeze", "Breeze", "breeze-dark", "breeze_cursors"
 };
 
 const KDETheme::PresetConfig KDETheme::ALG_LIGHT_CONFIG = {
@@ -225,10 +227,9 @@ KDETheme::applyPreset( const QString& id )
         return;
     }
 
-    // The stock Breeze look-and-feel package resets most of the below to Breeze's own as part of
-    // applying the full bundle - but not the cursor theme the way this app wants it set (see
-    // DEFAULT_LIGHT_CONFIG/DEFAULT_DARK_CONFIG's deliberately-swapped cursorTheme), so every
-    // category below is still set explicitly afterwards rather than trusting the bundle alone.
+    // In Plasma 6 the global theme only writes ~/.config/kdedefaults/, which explicit user
+    // settings (e.g. an earlier ALG preset's) still override, so every category below is still
+    // set explicitly afterwards rather than trusting the bundle alone.
     if ( !config->lookAndFeel.isEmpty() )
     {
         QProcess::execute( "lookandfeeltool", QStringList() << "--apply" << config->lookAndFeel );
