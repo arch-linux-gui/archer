@@ -270,8 +270,11 @@ KDETheme::changeIconsTool() const
 CommandResult
 KDETheme::writeConfig( const QString& file, const QString& group, const QString& key, const QString& value ) const
 {
-    return runCommand( program( "kwriteconfig6" ),
-                       { "--file", locations.configDir + '/' + file, "--group", group, "--key", key, value } );
+    // --notify sends KConfig's change signal, so running apps that watch the key update now, as
+    // they do when System Settings changes it.
+    return runCommand(
+        program( "kwriteconfig6" ),
+        { "--file", locations.configDir + '/' + file, "--group", group, "--key", key, "--notify", value } );
 }
 
 ApplyResult
@@ -309,9 +312,16 @@ KDETheme::applyPreset( const QString& id ) const
                    runCommand( program( "qdbus6" ), { "org.kde.KWin", "/KWin", "reconfigure" } ),
                    true );
 
-    result.record( tr( "icons" ), writeConfig( "kdeglobals", "Icons", "Theme", config->iconTheme ) );
-    // Tells running apps to reload their icons; the setting itself is already written.
-    result.record( tr( "icons" ), runCommand( changeIconsTool(), { config->iconTheme } ), true );
+    // plasma-changeicons writes kdeglobals [Icons] Theme itself and then tells running apps to
+    // reload their icons. It does neither when kdeglobals already names the theme, so the key must
+    // not be written before it runs: running apps would never hear of the change.
+    auto icons = runCommand( changeIconsTool(), { config->iconTheme } );
+    if ( !icons.ok )
+    {
+        spdlog::warn( "plasma-changeicons failed ({}), writing the icon theme directly", icons.error.toStdString() );
+        icons = writeConfig( "kdeglobals", "Icons", "Theme", config->iconTheme );
+    }
+    result.record( tr( "icons" ), icons );
 
     result.record( tr( "cursors" ), runCommand( program( "plasma-apply-cursortheme" ), { config->cursorTheme } ) );
 
