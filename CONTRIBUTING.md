@@ -60,6 +60,20 @@ in every PNG in `assets/previews/`, so adding one is just dropping the file ther
 CMake. Use 16:10 screenshots around 480x300; cards show them at 200x125 (sharp on 2x screens).
 A preset without a file keeps the drawn light/dark swatch.
 
+The KDE previews are screenshots of the presets themselves. The GNOME and Xfce ones are stand-ins,
+cropped to 16:10 from older shots in the
+[artwork](https://github.com/arch-linux-gui/artwork) repo's `desktop-screenshots/`, until someone
+takes real ones. None of those shots shows a light ALG theme, so some presets share an image:
+
+| Preview | Source (`desktop-screenshots/…`) |
+|---|---|
+| `gnome-default-light`, `gnome-default-dark` | `desktop-ss/pure/gnome.png` |
+| `gnome-alg-light` | `desktop-ss/themed/gnome-41.png` (overview, dark shell) |
+| `gnome-alg-dark` | `ss-with-apps/theme/gnome-41/files.png` |
+| `xfce-default-light` | `ss-with-apps/pure/xfce-pure-apps.png` |
+| `xfce-default-dark` | `desktop-ss/pure/xfce-pure.png` (bare desktop, no windows) |
+| `xfce-alg-light`, `xfce-alg-dark` | `ss-with-apps/theme/xfce/xfce4-apps.png` (Qogir Dark) |
+
 ## Technical Details
 
 - **Language:** C++20
