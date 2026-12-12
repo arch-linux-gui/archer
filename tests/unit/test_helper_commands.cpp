@@ -21,19 +21,14 @@ mirrorlistWith( const std::string& option, const std::string& value )
 
 }  // namespace
 
-TEST_CASE( "archer-helper accepts the pacman verbs and nothing after them", "[helper][parse]" )
+TEST_CASE( "archer-helper accepts system-update and nothing after it", "[helper][parse]" )
 {
     const auto update = parseArguments( { "system-update" } );
     REQUIRE( update.ok );
     CHECK( update.request.verb == Verb::SystemUpdate );
 
-    const auto refresh = parseArguments( { "refresh-update" } );
-    REQUIRE( refresh.ok );
-    CHECK( refresh.request.verb == Verb::RefreshUpdate );
-
     CHECK_FALSE( parseArguments( { "system-update", "--overwrite=*" } ).ok );
     CHECK_FALSE( parseArguments( { "system-update", "" } ).ok );
-    CHECK_FALSE( parseArguments( { "refresh-update", "-Rdd", "glibc" } ).ok );
 }
 
 TEST_CASE( "archer-helper upgrades with -Syu, or -Syyu when it forces a refresh, never -Sy alone", "[helper][parse]" )
@@ -52,6 +47,10 @@ TEST_CASE( "archer-helper rejects missing and unknown verbs", "[helper][parse]" 
     CHECK_FALSE( parseArguments( { "System-Update" } ).ok );
     CHECK_FALSE( parseArguments( { "--system-update" } ).ok );
     CHECK_FALSE( parseArguments( { "system-update;reboot" } ).ok );
+    // Removed: the helper decides on a forced refresh itself (RefreshDecision.h).
+    CHECK_FALSE( parseArguments( { "refresh-update" } ).ok );
+    CHECK_FALSE( parseArguments( { "system-update", "--force-refresh" } ).ok );
+    CHECK_FALSE( parseArguments( { "system-update", "-y" } ).ok );
     CHECK_FALSE( parseArguments( { "/usr/bin/pacman", "-Syu" } ).ok );
 }
 

@@ -91,7 +91,6 @@ private:
     void onInstallAlg();
     void onScreenResolution();
     void onUpdateSystem();
-    void onSyncRepositories();
     void onLaunchAppStore();
     void onAutostartToggled( bool checked );
     void onWebsite();
@@ -102,7 +101,7 @@ private:
     void onUpdatesFinished( const ProcessRunner::Result& result );
     void quitIfPendingAndIdle();
 
-    // Starts an Updates::Runner operation (system upgrade, optionally after a forced refresh) with the shared
+    // Starts an Updates::Runner operation (the system upgrade) with the shared
     // "already running" guard, activity log entry, toast, and log-panel auto-expand.
     void startUpdatesOperation( const QString& label, const QStringList& pacmanArgs );
 
@@ -122,7 +121,6 @@ private:
 
     QPushButton* installButton = nullptr;
     QPushButton* updateSystemButton = nullptr;
-    QPushButton* syncRepositoriesButton = nullptr;
     QCheckBox* autostartSwitch = nullptr;
 
     QPushButton* logToggleButton = nullptr;

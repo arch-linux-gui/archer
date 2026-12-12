@@ -15,7 +15,6 @@ namespace HelperCommands
 enum class Verb
 {
     SystemUpdate,
-    RefreshUpdate,
     UpdateMirrorlist,
 };
 

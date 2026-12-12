@@ -313,11 +313,7 @@ WelcomeWindow::addBasicUtilitiesSection( QVBoxLayout* layout )
     connect( resolutionBtn, &QPushButton::clicked, this, &WelcomeWindow::onScreenResolution );
     grid->addWidget( resolutionBtn, 0, 1 );
 
-    // Row 1
-    syncRepositoriesButton = createButtonWithIcon( "Refresh && Update ", "package-x-generic", false );
-    connect( syncRepositoriesButton, &QPushButton::clicked, this, &WelcomeWindow::onSyncRepositories );
-    grid->addWidget( syncRepositoriesButton, 1, 0 );
-
+    // Row 1. (1, 0) is free.
     updateSystemButton = createButtonWithIcon( "Update System ", "system-software-update", false );
     connect( updateSystemButton, &QPushButton::clicked, this, &WelcomeWindow::onUpdateSystem );
     grid->addWidget( updateSystemButton, 1, 1 );
@@ -668,10 +664,6 @@ WelcomeWindow::startUpdatesOperation( const QString& label, const QStringList& p
     {
         updateSystemButton->setEnabled( false );
     }
-    if ( syncRepositoriesButton )
-    {
-        syncRepositoriesButton->setEnabled( false );
-    }
 
     // Surface live output as it streams in rather than making the user click to find it.
     if ( !logExpanded )
@@ -690,12 +682,6 @@ WelcomeWindow::onUpdateSystem()
 }
 
 void
-WelcomeWindow::onSyncRepositories()
-{
-    startUpdatesOperation( tr( "Forced refresh and update" ), Updates::syncArgs() );
-}
-
-void
 WelcomeWindow::onUpdatesLineOutput( const QString& line )
 {
     appendActivityLog( line );
@@ -707,10 +693,6 @@ WelcomeWindow::onUpdatesFinished( const ProcessRunner::Result& result )
     if ( updateSystemButton )
     {
         updateSystemButton->setEnabled( true );
-    }
-    if ( syncRepositoriesButton )
-    {
-        syncRepositoriesButton->setEnabled( true );
     }
 
     const QString summary = tr( "%1 %2." ).arg( currentUpdatesOperationLabel, ProcessRunner::describe( result ) );

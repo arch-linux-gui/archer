@@ -23,12 +23,6 @@ updateArgs()
     return { QString::fromLatin1( HelperProtocol::kVerbSystemUpdate ) };
 }
 
-QStringList
-syncArgs()
-{
-    return { QString::fromLatin1( HelperProtocol::kVerbRefreshUpdate ) };
-}
-
 Runner::Runner( QObject* parent, const QString& pkexec, const QString& helper )
     : QObject( parent )
     , pkexec( pkexec )

@@ -253,9 +253,8 @@ chooseDatabaseRefresh()
     return decision.refresh;
 }
 
-// verb is SystemUpdate (the helper chooses the refresh) or RefreshUpdate (always forced).
 int
-runPacman( HelperCommands::Verb verb, const std::vector< std::string >& env )
+runSystemUpdate( const std::vector< std::string >& env )
 {
     struct stat st { };
     if ( ::lstat( kPacmanLock, &st ) == 0 )
@@ -266,8 +265,7 @@ runPacman( HelperCommands::Verb verb, const std::vector< std::string >& env )
         return HelperProtocol::kExitPacmanLocked;
     }
 
-    const auto refresh = ( verb == HelperCommands::Verb::RefreshUpdate ) ? HelperCommands::DatabaseRefresh::Forced
-                                                                         : chooseDatabaseRefresh();
+    const auto refresh = chooseDatabaseRefresh();
 
     // Keep pacman alive if archer goes away: with SIGPIPE ignored (inherited across exec), a
     // closed output pipe makes its writes fail instead of killing it mid-transaction.
@@ -363,8 +361,7 @@ main( int argc, char* argv[] )
     switch ( parsed.request.verb )
     {
     case HelperCommands::Verb::SystemUpdate:
-    case HelperCommands::Verb::RefreshUpdate:
-        return runPacman( parsed.request.verb, env );
+        return runSystemUpdate( env );
     case HelperCommands::Verb::UpdateMirrorlist:
         return runMirrorlistUpdate( parsed.request.mirrorlist, env );
     }
