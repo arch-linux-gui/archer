@@ -1,13 +1,11 @@
 #include "DriverPlan.h"
 
-#include "DriverPackages.h"
-#include "HelperProtocol.h"
-
 #include <QCoreApplication>
 
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <optional>
 
 namespace DriverPlan
 {
@@ -84,8 +82,7 @@ constexpr std::array< std::uint16_t, 112 > kPreBroadwellIntel {
 };
 static_assert( std::is_sorted( kPreBroadwellIntel.begin(), kPreBroadwellIntel.end() ) );
 
-// Every NVIDIA driver package of every branch, except nvidia-prime (which works with any of
-// them). Installing one branch means removing the others' installed packages.
+// Every NVIDIA driver package of every branch, except nvidia-prime (which works with any of them).
 const QStringList kNvidiaDriverPackages {
     QStringLiteral( "nvidia-open" ),
     QStringLiteral( "nvidia-open-lts" ),
@@ -103,10 +100,80 @@ const QStringList kNvidiaDriverPackages {
     QStringLiteral( "nvidia-470xx-settings" ),
 };
 
+// Arch's official kernels, whose headers package is "<kernel>-headers". DKMS modules are built
+// for other kernels only if the user installs their headers.
+const QStringList kKnownKernels {
+    QStringLiteral( "linux" ),          QStringLiteral( "linux-lts" ), QStringLiteral( "linux-zen" ),
+    QStringLiteral( "linux-hardened" ), QStringLiteral( "linux-rt" ),  QStringLiteral( "linux-rt-lts" ),
+};
+
 QString
 tr( const char* text )
 {
     return QCoreApplication::translate( "DriverPlan", text );
+}
+
+QString
+joined( const QStringList& names )
+{
+    return names.join( QStringLiteral( ", " ) );
+}
+
+// The driver branch the installed NVIDIA packages belong to, judged by the kernel module (or, with
+// none, the utils package); Unknown if no NVIDIA driver is installed.
+NvidiaBranch
+installedNvidiaBranch( const QStringList& installed )
+{
+    const auto has = [ & ]( const char* name ) { return installed.contains( QLatin1String( name ) ); };
+    if ( has( "nvidia-open" ) || has( "nvidia-open-lts" ) || has( "nvidia-open-dkms" ) )
+    {
+        return NvidiaBranch::Current;
+    }
+    if ( has( "nvidia-580xx-dkms" ) )
+    {
+        return NvidiaBranch::Legacy580;
+    }
+    if ( has( "nvidia-470xx-dkms" ) )
+    {
+        return NvidiaBranch::Legacy470;
+    }
+    if ( has( "nvidia-utils" ) )
+    {
+        return NvidiaBranch::Current;
+    }
+    if ( has( "nvidia-580xx-utils" ) )
+    {
+        return NvidiaBranch::Legacy580;
+    }
+    if ( has( "nvidia-470xx-utils" ) )
+    {
+        return NvidiaBranch::Legacy470;
+    }
+    return NvidiaBranch::Unknown;
+}
+
+QString
+nvidiaDriverName( NvidiaBranch branch )
+{
+    switch ( branch )
+    {
+    case NvidiaBranch::Current:
+        return tr( "the current NVIDIA driver" );
+    case NvidiaBranch::Legacy580:
+        return tr( "the NVIDIA 580 legacy driver" );
+    case NvidiaBranch::Legacy470:
+        return tr( "the NVIDIA 470 legacy driver" );
+    case NvidiaBranch::Unknown:
+    case NvidiaBranch::Unsupported:
+        break;
+    }
+    return { };
+}
+
+bool
+isSupportedBranch( NvidiaBranch branch )
+{
+    return branch == NvidiaBranch::Current || branch == NvidiaBranch::Legacy580 || branch == NvidiaBranch::Legacy470;
 }
 
 class Builder
@@ -146,45 +213,50 @@ private:
         return out;
     }
 
-    bool inVirtualMachine() const { return machine.virtualization != Virtualization::None; }
-
     QStringList kernels() const
     {
         // No kernel found means detection failed; ALG installs `linux`.
         return state.kernels.isEmpty() ? QStringList { QStringLiteral( "linux" ) } : state.kernels;
     }
 
-    bool hasGpu( GpuVendor vendor ) const
+    qsizetype firstGpu( GpuVendor vendor ) const
     {
-        return std::any_of(
-            machine.gpus.begin(), machine.gpus.end(), [ vendor ]( const Gpu& g ) { return g.vendor == vendor; } );
+        for ( qsizetype i = 0; i < machine.gpus.size(); ++i )
+        {
+            if ( machine.gpus.at( i ).vendor == vendor )
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
-    // Fills in the derived flags and adds the item.
-    const Item& add( Item item )
+    bool hasGpu( GpuVendor vendor ) const { return firstGpu( vendor ) >= 0; }
+
+    // Fills in the derived fields and adds the option.
+    const Option& add( Option option )
     {
-        if ( item.kind == Kind::Install )
+        for ( const auto& p : option.packages )
         {
-            item.alreadySatisfied = item.replaces.isEmpty()
-                && std::all_of( item.packages.begin(),
-                                item.packages.end(),
-                                [ this ]( const QString& p ) { return installed( p ); } );
+            if ( !installed( p ) )
+            {
+                option.missing << p;
+            }
         }
-        if ( item.alreadySatisfied )
+        option.installed = option.missing.isEmpty();
+        if ( option.installed )
         {
-            item.recommended = false;
-            item.installable = true;
-            item.note.clear();
+            option.available = true;
         }
-        else if ( item.needsChaoticAur && !state.chaoticAurEnabled )
+        else if ( option.needsChaoticAur )
         {
-            item.installable = false;
-            item.recommended = false;
-            item.note = tr( "These packages are in the Chaotic-AUR repository, which is not enabled. Enable it in "
-                            "Explorer's Settings tab, then come back to this page." );
+            option.available = state.chaoticAurEnabled;
+            option.notes.prepend( state.chaoticAurEnabled
+                                      ? tr( "From the Chaotic-AUR repository." )
+                                      : tr( "Needs the Chaotic-AUR repository, which is not enabled." ) );
         }
-        plan.items.append( item );
-        return plan.items.last();
+        plan.options.append( option );
+        return plan.options.last();
     }
 
     void microcode()
@@ -192,144 +264,168 @@ private:
         const auto vendor = machine.cpu.vendor;
         if ( vendor == CpuVendor::Unknown )
         {
+            plan.microcodeNote = tr( "Unknown processor vendor" );
             return;
         }
-        const QString intel = QStringLiteral( "intel-ucode" );
-        const QString amd = QStringLiteral( "amd-ucode" );
-
-        if ( inVirtualMachine() )
+        if ( machine.virtualization != Virtualization::None )
         {
-            for ( const auto& p : { intel, amd } )
-            {
-                if ( !installed( p ) )
-                {
-                    continue;
-                }
-                Item item;
-                item.id = p == intel ? QStringLiteral( "remove-microcode-intel" )
-                                     : QStringLiteral( "remove-microcode-amd" );
-                item.category = Category::Microcode;
-                item.kind = Kind::Remove;
-                item.packages = { p };
-                item.title = tr( "Remove %1" ).arg( p );
-                item.reason = tr( "In a virtual machine the host computer updates the processor's microcode, so this "
-                                  "package is not used. Removing it only saves a little space." );
-                add( item );
-            }
-            return;
+            plan.microcodeNote
+                = tr( "Virtual machines don't load microcode: the host computer updates the processor's microcode." );
         }
 
         const bool isIntel = vendor == CpuVendor::Intel;
-        const QString own = isIntel ? intel : amd;
-        const QString other = isIntel ? amd : intel;
-
-        Item install;
-        install.id = isIntel ? QStringLiteral( "microcode-intel" ) : QStringLiteral( "microcode-amd" );
-        install.category = Category::Microcode;
-        install.packages = { own };
-        install.title = isIntel ? tr( "Intel processor microcode" ) : tr( "AMD processor microcode" );
-        install.reason = tr( "Microcode updates fix bugs and security issues in the processor itself. They are "
-                             "loaded every time the computer starts." );
-        install.recommended = true;
-        install.needsReboot = true;
-        add( install );
-
-        if ( installed( other ) )
-        {
-            Item remove;
-            remove.id = isIntel ? QStringLiteral( "remove-microcode-amd" ) : QStringLiteral( "remove-microcode-intel" );
-            remove.category = Category::Microcode;
-            remove.kind = Kind::Remove;
-            remove.packages = { other };
-            remove.title = tr( "Remove %1" ).arg( other );
-            remove.reason = isIntel
-                ? tr( "This microcode is for AMD processors and this computer has an Intel one, so it is never "
-                      "used. Removing it only saves a little space." )
-                : tr( "This microcode is for Intel processors and this computer has an AMD one, so it is never "
-                      "used. Removing it only saves a little space." );
-            add( remove );
-        }
+        Option option;
+        option.id = isIntel ? QStringLiteral( "microcode-intel" ) : QStringLiteral( "microcode-amd" );
+        option.category = Category::Microcode;
+        option.packages = { isIntel ? QStringLiteral( "intel-ucode" ) : QStringLiteral( "amd-ucode" ) };
+        option.title = isIntel ? tr( "Intel processor microcode" ) : tr( "AMD processor microcode" );
+        option.description = tr( "Fixes for bugs and security issues in the processor itself, loaded every time "
+                                 "the computer starts." );
+        option.needsRestart = true;
+        add( option );
     }
 
     void graphics()
     {
-        const bool nvidiaDriver = nvidia();
-        if ( hasGpu( GpuVendor::Amd ) )
+        const QStringList nvidiaInstalled = installedOf( kNvidiaDriverPackages );
+        for ( const auto& gpu : machine.gpus )
         {
-            amd();
+            GpuStatus status;
+            status.driverInUse = describeKernelDriver( gpu.kernelDriver );
+            switch ( gpu.vendor )
+            {
+            case GpuVendor::Nvidia:
+                nvidiaStatus( gpu, nvidiaInstalled, status );
+                break;
+            case GpuVendor::Amd:
+            case GpuVendor::Intel:
+                mesaStatus( gpu, status );
+                break;
+            case GpuVendor::Other:
+                break;
+            }
+            plan.gpus.append( status );
         }
-        if ( hasGpu( GpuVendor::Intel ) )
+        if ( !hasGpu( GpuVendor::Nvidia ) && !nvidiaInstalled.isEmpty() )
         {
-            intel();
+            plan.graphicsNotes << tr( "NVIDIA driver packages are installed (%1), but this computer has no NVIDIA "
+                                      "graphics card, so they are not used." )
+                                      .arg( joined( nvidiaInstalled ) );
         }
-        xf86VideoIntel();
-        if ( nvidiaDriver && ( hasGpu( GpuVendor::Intel ) || hasGpu( GpuVendor::Amd ) ) )
+
+        const auto nvidiaOption = nvidia();
+        amd();
+        intel();
+        if ( nvidiaOption && ( hasGpu( GpuVendor::Intel ) || hasGpu( GpuVendor::Amd ) ) )
         {
-            prime();
+            prime( *nvidiaOption );
         }
     }
 
-    // Returns whether an NVIDIA driver is installed or can be installed (for nvidia-prime).
-    bool nvidia()
+    void nvidiaStatus( const Gpu& gpu, const QStringList& nvidiaInstalled, GpuStatus& status ) const
     {
-        bool anyNvidia = false;
-        bool anyUnsupported = false;
-        NvidiaBranch branch = NvidiaBranch::Unknown;
-        for ( const auto& gpu : machine.gpus )
+        const NvidiaBranch branch = nvidiaBranch( gpu.deviceId );
+        status.nvidiaBranch = branch;
+        status.installedPackages = nvidiaInstalled;
+        const bool inUse = gpu.kernelDriver == QLatin1String( "nvidia" );
+
+        if ( branch == NvidiaBranch::Unsupported )
         {
+            status.notes << tr( "No NVIDIA driver supports this card any more: nouveau, the open-source driver, is "
+                                "the driver to use." );
+            if ( !nvidiaInstalled.isEmpty() )
+            {
+                status.notes << tr( "The installed NVIDIA packages don't support it." );
+            }
+            return;
+        }
+        if ( branch == NvidiaBranch::Unknown )
+        {
+            status.notes << tr( "This card is not in NVIDIA's list of supported cards, so Archer can't tell which "
+                                "NVIDIA driver supports it. nouveau, the open-source driver, works with it." );
+        }
+
+        if ( nvidiaInstalled.isEmpty() )
+        {
+            status.notes << tr( "No NVIDIA driver is installed." );
+            return;
+        }
+
+        // status.installedPackages lists the packages; the notes say what they mean.
+        const NvidiaBranch have = installedNvidiaBranch( nvidiaInstalled );
+        if ( isSupportedBranch( branch ) && have != NvidiaBranch::Unknown && have != branch )
+        {
+            status.notes << ( have == NvidiaBranch::Current
+                                  ? tr( "The installed NVIDIA driver does not support this card; %1 does." )
+                                  : tr( "The installed NVIDIA driver is not the one made for this card; that is %1." ) )
+                                .arg( nvidiaDriverName( branch ) );
+        }
+        else if ( inUse )
+        {
+            status.notes << tr( "The NVIDIA driver is installed and in use." );
+        }
+        else
+        {
+            status.notes << tr( "The NVIDIA driver is installed but not in use. ALG's boot menu has two entries: the "
+                                "NVIDIA driver is used when you start the computer with the NVIDIA entry, or after a "
+                                "restart if it was just installed." );
+        }
+    }
+
+    void mesaStatus( const Gpu& gpu, GpuStatus& status ) const
+    {
+        const QString mesa = QStringLiteral( "mesa" );
+        if ( installed( mesa ) )
+        {
+            status.installedPackages << mesa;
+            status.notes << ( gpu.vendor == GpuVendor::Amd
+                                  ? tr( "Mesa provides OpenGL and video decoding for this card." )
+                                  : tr( "Mesa provides OpenGL for this card." ) );
+        }
+        else
+        {
+            status.notes << tr( "Mesa is not installed. Every desktop needs it; reinstall your desktop's packages." );
+        }
+    }
+
+    // Adds the NVIDIA driver option for the card's generation and returns it; nothing if there is
+    // none (no NVIDIA card, or one no packaged driver supports).
+    std::optional< Option > nvidia()
+    {
+        qsizetype first = -1;
+        NvidiaBranch branch = NvidiaBranch::Unknown;
+        for ( qsizetype i = 0; i < machine.gpus.size(); ++i )
+        {
+            const auto& gpu = machine.gpus.at( i );
             if ( gpu.vendor != GpuVendor::Nvidia )
             {
                 continue;
             }
-            anyNvidia = true;
             const auto b = nvidiaBranch( gpu.deviceId );
-            if ( b == NvidiaBranch::Unsupported )
+            if ( isSupportedBranch( b ) )
             {
-                anyUnsupported = true;
-            }
-            else if ( b != NvidiaBranch::Unknown )
-            {
+                first = first < 0 ? i : first;
                 // With GPUs of different generations, the oldest branch drives them all.
                 branch = branch == NvidiaBranch::Unknown ? b : std::min( branch, b );
             }
         }
-
-        if ( !anyNvidia )
+        if ( first < 0 )
         {
-            removeNvidia(
-                QStringLiteral( "remove-nvidia-unused" ),
-                tr( "No NVIDIA graphics card was found, so the NVIDIA driver is not used. Removing it saves space; "
-                    "keep it if you plan to add an NVIDIA card." ),
-                false );
-            return false;
-        }
-        if ( branch == NvidiaBranch::Unknown )
-        {
-            if ( anyUnsupported )
-            {
-                removeNvidia(
-                    QStringLiteral( "remove-nvidia" ),
-                    tr( "NVIDIA no longer makes a driver for this graphics card, so it is driven by nouveau, the "
-                        "open-source driver in Linux. The installed NVIDIA packages don't support the card and keep "
-                        "nouveau from loading." ),
-                    true );
-            }
-            return false;
+            return std::nullopt;
         }
 
-        Item item;
-        item.category = Category::Graphics;
-        item.recommended = true;
-        item.needsReboot = true;
+        Option option;
+        option.category = Category::Graphics;
+        option.gpuIndex = first;
+        option.needsRestart = true;
         QStringList unknownKernels;
         const auto addHeaders = [ & ]
         {
             for ( const auto& kernel : kernels() )
             {
-                const QString headers = kernel + QStringLiteral( "-headers" );
-                if ( DriverPackages::isDriverPackage( headers.toStdString() ) )
+                if ( kKnownKernels.contains( kernel ) )
                 {
-                    item.packages << headers;
+                    option.packages << kernel + QStringLiteral( "-headers" );
                 }
                 else
                 {
@@ -340,10 +436,10 @@ private:
 
         if ( branch == NvidiaBranch::Current )
         {
-            item.id = QStringLiteral( "nvidia" );
-            item.title = tr( "NVIDIA driver" );
-            item.reason = tr( "The NVIDIA driver with open kernel modules, NVIDIA's recommended driver for this "
-                              "card. It gives full 3D acceleration, Vulkan, video decoding and power management." );
+            option.id = QStringLiteral( "nvidia" );
+            option.title = tr( "NVIDIA driver" );
+            option.description = tr( "NVIDIA's own driver: full 3D speed, Vulkan, video decoding and power management "
+                                     "on this card." );
             const QStringList kernelList = kernels();
             const bool prebuilt = !installed( QStringLiteral( "nvidia-open-dkms" ) )
                 && std::all_of( kernelList.begin(),
@@ -354,238 +450,197 @@ private:
             {
                 for ( const auto& kernel : kernelList )
                 {
-                    item.packages << ( kernel == QLatin1String( "linux" ) ? QStringLiteral( "nvidia-open" )
-                                                                          : QStringLiteral( "nvidia-open-lts" ) );
+                    option.packages << ( kernel == QLatin1String( "linux" ) ? QStringLiteral( "nvidia-open" )
+                                                                            : QStringLiteral( "nvidia-open-lts" ) );
                 }
             }
             else
             {
-                item.packages << QStringLiteral( "nvidia-open-dkms" );
+                option.packages << QStringLiteral( "nvidia-open-dkms" );
                 addHeaders();
-                item.reason += QLatin1Char( ' ' )
-                    + tr( "It is built for each installed kernel (DKMS), which needs that kernel's headers." );
             }
-            item.packages << QStringLiteral( "nvidia-utils" ) << QStringLiteral( "nvidia-settings" );
+            option.packages << QStringLiteral( "nvidia-utils" ) << QStringLiteral( "nvidia-settings" );
             if ( state.multilibEnabled )
             {
-                item.packages << QStringLiteral( "lib32-nvidia-utils" );
+                option.packages << QStringLiteral( "lib32-nvidia-utils" );
             }
         }
         else
         {
             const bool is580 = branch == NvidiaBranch::Legacy580;
             const QString prefix = is580 ? QStringLiteral( "nvidia-580xx" ) : QStringLiteral( "nvidia-470xx" );
-            item.id = prefix;
-            item.needsChaoticAur = true;
-            item.title = is580 ? tr( "NVIDIA 580 legacy driver" ) : tr( "NVIDIA 470 legacy driver" );
-            item.reason = is580
-                ? tr( "Current NVIDIA drivers no longer support this card (Maxwell, Pascal or Volta). The 580 "
-                      "legacy driver is the last one that does; it is built for each installed kernel (DKMS)." )
-                : tr( "Current NVIDIA drivers no longer support this card (Kepler). The 470 legacy driver is the "
-                      "last one that does; it is built for each installed kernel (DKMS). It works best with X11; "
-                      "Wayland support is limited." );
-            item.packages << prefix + QStringLiteral( "-dkms" ) << prefix + QStringLiteral( "-utils" )
-                          << prefix + QStringLiteral( "-settings" );
+            option.id = prefix;
+            option.needsChaoticAur = true;
+            option.title = is580 ? tr( "NVIDIA 580 legacy driver" ) : tr( "NVIDIA 470 legacy driver" );
+            option.description = is580
+                ? tr( "The last NVIDIA driver for this card's generation: full 3D speed, Vulkan and video "
+                      "decoding." )
+                : tr( "The last NVIDIA driver for this card's generation: full 3D speed and Vulkan, best on X11 "
+                      "(Wayland support is limited)." );
+            option.packages << prefix + QStringLiteral( "-dkms" ) << prefix + QStringLiteral( "-utils" )
+                            << prefix + QStringLiteral( "-settings" );
             if ( state.multilibEnabled )
             {
-                item.packages << QStringLiteral( "lib32-" ) + prefix + QStringLiteral( "-utils" );
+                option.packages << QStringLiteral( "lib32-" ) + prefix + QStringLiteral( "-utils" );
             }
             addHeaders();
         }
 
         if ( !unknownKernels.isEmpty() )
         {
-            item.reason += QLatin1Char( ' ' )
-                + tr( "Install the headers for %1 yourself, or the driver will not be built for it." )
-                      .arg( unknownKernels.join( QStringLiteral( ", " ) ) );
+            option.notes << tr( "Install the headers for %1 yourself, or the driver will not be built for it." )
+                                .arg( joined( unknownKernels ) );
         }
-        for ( const auto& p : installedOf( kNvidiaDriverPackages ) )
-        {
-            if ( !item.packages.contains( p ) )
-            {
-                item.replaces << p;
-            }
-        }
-        if ( !item.replaces.isEmpty() )
-        {
-            item.reason += QLatin1Char( ' ' )
-                + tr( "This replaces the NVIDIA packages installed now (%1)." )
-                      .arg( item.replaces.join( QStringLiteral( ", " ) ) );
-            // nvidia-prime depends on nvidia-utils, which every branch's utils package provides. The
-            // old branch is removed in a transaction of its own before the new one is installed
-            // (archer-helper install-drivers), and pacman refuses that removal while nvidia-prime
-            // still needs it. So nvidia-prime is removed with the old branch and installed again
-            // with the new one.
-            const QString prime = QStringLiteral( "nvidia-prime" );
-            if ( installed( prime ) )
-            {
-                item.replaces << prime;
-                item.packages << prime;
-            }
-        }
-
-        const auto& added = add( item );
-        return added.installable;
+        return add( option );
     }
 
-    void removeNvidia( const QString& id, const QString& reason, bool recommended )
+    // Vulkan for an AMD or Intel GPU; the 32-bit driver too with [multilib].
+    Option vulkan( const QString& id, const QString& title, const QString& package, qsizetype gpuIndex ) const
     {
-        // nvidia-prime depends on nvidia-utils, so it has to go in the same transaction.
-        auto packages = installedOf( kNvidiaDriverPackages + QStringList { QStringLiteral( "nvidia-prime" ) } );
-        if ( packages.isEmpty() )
-        {
-            return;
-        }
-        Item item;
-        item.id = id;
-        item.category = Category::Graphics;
-        item.kind = Kind::Remove;
-        item.packages = packages;
-        item.title = tr( "Remove the NVIDIA driver" );
-        item.reason = reason;
-        item.recommended = recommended;
-        item.needsReboot = true;
-        add( item );
-    }
-
-    QStringList mesaPackages( const QString& vulkan ) const
-    {
-        QStringList packages { QStringLiteral( "mesa" ), vulkan };
+        Option option;
+        option.id = id;
+        option.category = Category::Graphics;
+        option.gpuIndex = gpuIndex;
+        option.title = title;
+        option.packages = { package };
         if ( state.multilibEnabled )
         {
-            packages << QStringLiteral( "lib32-mesa" ) << QStringLiteral( "lib32-" ) + vulkan;
+            option.packages << QStringLiteral( "lib32-" ) + package;
+            option.description = tr( "Vulkan graphics, including the 32-bit version Steam uses: games and Proton "
+                                     "need it." );
         }
-        return packages;
+        else
+        {
+            option.description = tr( "Vulkan graphics: games and Proton need it." );
+        }
+        return option;
     }
 
     void amd()
     {
-        Item item;
-        item.id = QStringLiteral( "mesa-amd" );
-        item.category = Category::Graphics;
-        item.packages = mesaPackages( QStringLiteral( "vulkan-radeon" ) );
-        item.title = tr( "AMD graphics (Mesa)" );
-        item.reason = tr( "The open-source AMD driver is part of Linux. Mesa adds OpenGL and video decoding, and "
-                          "vulkan-radeon adds Vulkan, which many games and Proton need." );
-        if ( state.multilibEnabled )
+        const qsizetype gpu = firstGpu( GpuVendor::Amd );
+        if ( gpu < 0 )
         {
-            item.reason += QLatin1Char( ' ' ) + tr( "The 32-bit versions are for Steam and older games." );
+            return;
         }
-        item.recommended = true;
-        add( item );
+        Option option = vulkan(
+            QStringLiteral( "vulkan-amd" ), tr( "Vulkan for AMD graphics" ), QStringLiteral( "vulkan-radeon" ), gpu );
+        if ( machine.gpus.at( gpu ).kernelDriver == QLatin1String( "radeon" ) )
+        {
+            option.notes << tr( "This card uses the older radeon driver; Vulkan works only with amdgpu." );
+        }
+        add( option );
     }
 
     void intel()
     {
-        bool anyOld = false;
-        bool anyNew = false;
-        for ( const auto& gpu : machine.gpus )
-        {
-            if ( gpu.vendor == GpuVendor::Intel )
-            {
-                ( isPreBroadwellIntel( gpu.deviceId ) ? anyOld : anyNew ) = true;
-            }
-        }
-        Item item;
-        item.id = QStringLiteral( "mesa-intel" );
-        item.category = Category::Graphics;
-        item.packages = mesaPackages( QStringLiteral( "vulkan-intel" ) );
-        if ( anyNew )
-        {
-            item.packages << QStringLiteral( "intel-media-driver" );
-        }
-        if ( anyOld )
-        {
-            item.packages << QStringLiteral( "libva-intel-driver" );
-        }
-        item.title = tr( "Intel graphics (Mesa)" );
-        item.reason = tr( "The open-source Intel driver is part of Linux. Mesa adds OpenGL, vulkan-intel adds "
-                          "Vulkan, and the VA-API driver lets video players decode video on the graphics chip." );
-        if ( state.multilibEnabled )
-        {
-            item.reason += QLatin1Char( ' ' ) + tr( "The 32-bit versions are for Steam and older games." );
-        }
-        item.recommended = true;
-        add( item );
-    }
-
-    void xf86VideoIntel()
-    {
-        const QString package = QStringLiteral( "xf86-video-intel" );
-        if ( !installed( package ) )
+        const qsizetype gpu = firstGpu( GpuVendor::Intel );
+        if ( gpu < 0 )
         {
             return;
         }
-        Item item;
-        item.id = QStringLiteral( "remove-xf86-video-intel" );
-        item.category = Category::Graphics;
-        item.kind = Kind::Remove;
-        item.packages = { package };
-        item.title = tr( "Remove the old Intel X11 driver" );
-        item.reason = hasGpu( GpuVendor::Intel )
-            ? tr( "xf86-video-intel is no longer developed. The modesetting driver built into X11 is the better "
-                  "default for Intel graphics and has fewer display glitches. Wayland sessions don't use either." )
-            : tr( "xf86-video-intel is an X11 driver for Intel graphics, and this computer has none, so it is "
-                  "never used." );
-        item.needsReboot = true;
-        add( item );
+        add( vulkan( QStringLiteral( "vulkan-intel" ),
+                     tr( "Vulkan for Intel graphics" ),
+                     QStringLiteral( "vulkan-intel" ),
+                     gpu ) );
+
+        bool anyOld = false;
+        bool anyNew = false;
+        for ( const auto& g : machine.gpus )
+        {
+            if ( g.vendor == GpuVendor::Intel )
+            {
+                ( isPreBroadwellIntel( g.deviceId ) ? anyOld : anyNew ) = true;
+            }
+        }
+        Option video;
+        video.id = QStringLiteral( "video-intel" );
+        video.category = Category::Graphics;
+        video.gpuIndex = gpu;
+        video.title = tr( "Hardware video decoding for Intel graphics" );
+        video.description = tr( "Video players decode video on the graphics chip instead of the processor, which "
+                                "saves power and keeps playback smooth." );
+        if ( anyNew )
+        {
+            video.packages << QStringLiteral( "intel-media-driver" );
+        }
+        if ( anyOld )
+        {
+            video.packages << QStringLiteral( "libva-intel-driver" );
+        }
+        add( video );
     }
 
-    void prime()
+    void prime( const Option& nvidiaOption )
     {
-        Item item;
-        item.id = QStringLiteral( "nvidia-prime" );
-        item.category = Category::HybridGraphics;
-        item.packages = { QStringLiteral( "nvidia-prime" ) };
-        item.title = tr( "Run apps on the NVIDIA card (prime-run)" );
-        item.reason = tr( "This computer has two graphics chips. Apps run on the power-saving one by default; with "
-                          "nvidia-prime you can start a game or app on the NVIDIA card with \"prime-run <app>\"." );
-        add( item );
+        Option option;
+        option.id = QStringLiteral( "nvidia-prime" );
+        option.category = Category::HybridGraphics;
+        option.packages = { QStringLiteral( "nvidia-prime" ) };
+        option.title = tr( "Run apps on the NVIDIA card (prime-run)" );
+        option.description = tr( "Start a game or app on the NVIDIA card with \"prime-run <app>\"; everything else "
+                                 "keeps using the power-saving chip." );
+        // nvidia-prime needs the NVIDIA driver's utils package; on its own pacman would pick the
+        // current branch's, whatever the card needs.
+        if ( !nvidiaOption.installed )
+        {
+            option.notes << tr( "Install it together with the NVIDIA driver." );
+            option.available = nvidiaOption.available;
+        }
+        add( option );
     }
 
     void virtualMachine()
     {
-        Item item;
-        item.category = Category::VirtualMachine;
-        item.recommended = true;
-        item.needsReboot = true;
+        Option option;
+        option.category = Category::VirtualMachine;
+        option.needsRestart = true;
+        QStringList services;
         switch ( machine.virtualization )
         {
         case Virtualization::Kvm:
-            item.id = QStringLiteral( "vm-kvm" );
-            item.title = tr( "QEMU/KVM guest tools" );
-            item.packages = { QStringLiteral( "qemu-guest-agent" ), QStringLiteral( "spice-vdagent" ) };
-            item.reason = tr( "Lets the host shut this virtual machine down cleanly, share the clipboard and resize "
-                              "the screen to fit the window. Both start automatically when the VM provides them." );
+            option.id = QStringLiteral( "vm-kvm" );
+            option.title = tr( "QEMU/KVM guest tools" );
+            option.packages = { QStringLiteral( "qemu-guest-agent" ), QStringLiteral( "spice-vdagent" ) };
+            option.description = tr( "The host can shut this virtual machine down cleanly, share the clipboard and "
+                                     "fit the screen to the window." );
             break;
         case Virtualization::VirtualBox:
-            item.id = QStringLiteral( "vm-virtualbox" );
-            item.title = tr( "VirtualBox Guest Additions" );
-            item.packages = { QStringLiteral( "virtualbox-guest-utils" ) };
-            item.services = { QStringLiteral( "vboxservice.service" ) };
-            item.reason = tr( "Shared clipboard, shared folders, time sync and automatic screen resizing in "
-                              "VirtualBox." );
+            option.id = QStringLiteral( "vm-virtualbox" );
+            option.title = tr( "VirtualBox Guest Additions" );
+            option.packages = { QStringLiteral( "virtualbox-guest-utils" ) };
+            services = { QStringLiteral( "vboxservice.service" ) };
+            option.description = tr( "Shared clipboard, shared folders, time sync and automatic screen resizing in "
+                                     "VirtualBox." );
             break;
         case Virtualization::VMware:
-            item.id = QStringLiteral( "vm-vmware" );
-            item.title = tr( "VMware guest tools" );
-            item.packages = { QStringLiteral( "open-vm-tools" ) };
-            item.services = { QStringLiteral( "vmtoolsd.service" ), QStringLiteral( "vmware-vmblock-fuse.service" ) };
-            item.reason = tr( "Shared clipboard, drag and drop, time sync and automatic screen resizing in VMware." );
+            option.id = QStringLiteral( "vm-vmware" );
+            option.title = tr( "VMware guest tools" );
+            option.packages = { QStringLiteral( "open-vm-tools" ) };
+            services = { QStringLiteral( "vmtoolsd.service" ), QStringLiteral( "vmware-vmblock-fuse.service" ) };
+            option.description = tr( "Shared clipboard, drag and drop, time sync and automatic screen resizing in "
+                                     "VMware." );
             break;
         case Virtualization::HyperV:
-            item.id = QStringLiteral( "vm-hyperv" );
-            item.title = tr( "Hyper-V guest tools" );
-            item.packages = { QStringLiteral( "hyperv" ) };
-            item.services = { QStringLiteral( "hv_kvp_daemon.service" ), QStringLiteral( "hv_vss_daemon.service" ) };
-            item.reason = tr( "Lets Hyper-V read this virtual machine's network settings and take consistent "
-                              "backups while it runs." );
+            option.id = QStringLiteral( "vm-hyperv" );
+            option.title = tr( "Hyper-V guest tools" );
+            option.packages = { QStringLiteral( "hyperv" ) };
+            services = { QStringLiteral( "hv_kvp_daemon.service" ), QStringLiteral( "hv_vss_daemon.service" ) };
+            option.description = tr( "Hyper-V can read this virtual machine's network settings and take consistent "
+                                     "backups while it runs." );
             break;
         case Virtualization::None:
         case Virtualization::Other:
             return;
         }
-        add( item );
+        // qemu-guest-agent and spice-vdagent are started by udev; the others' services are not
+        // enabled by installing the package.
+        if ( !services.isEmpty() )
+        {
+            option.notes << tr( "After installing, turn on its services with: sudo systemctl enable --now %1" )
+                                .arg( services.join( QLatin1Char( ' ' ) ) );
+        }
+        add( option );
     }
 };
 
@@ -612,84 +667,88 @@ isPreBroadwellIntel( std::uint16_t deviceId )
     return std::binary_search( kPreBroadwellIntel.begin(), kPreBroadwellIntel.end(), deviceId );
 }
 
+QString
+describeKernelDriver( const QString& kernelDriver )
+{
+    if ( kernelDriver.isEmpty() )
+    {
+        return tr( "No driver loaded" );
+    }
+    if ( kernelDriver == QLatin1String( "nvidia" ) )
+    {
+        return tr( "nvidia (NVIDIA's driver)" );
+    }
+    if ( kernelDriver == QLatin1String( "nouveau" ) )
+    {
+        return tr( "nouveau (open-source driver)" );
+    }
+    if ( kernelDriver == QLatin1String( "amdgpu" ) )
+    {
+        return tr( "amdgpu (open-source driver)" );
+    }
+    if ( kernelDriver == QLatin1String( "radeon" ) )
+    {
+        return tr( "radeon (open-source driver for older AMD cards)" );
+    }
+    if ( kernelDriver == QLatin1String( "i915" ) || kernelDriver == QLatin1String( "xe" ) )
+    {
+        return tr( "%1 (open-source driver)" ).arg( kernelDriver );
+    }
+    return kernelDriver;
+}
+
 Plan
-recommend( const HardwareInfo::Machine& machine, const HardwareInfo::SystemState& state )
+describe( const HardwareInfo::Machine& machine, const HardwareInfo::SystemState& state )
 {
     return Builder( machine, state ).build();
 }
 
-Changes
-changes( const QList< Item >& items )
+QStringList
+packagesToInstall( const QList< Option >& chosen )
 {
-    Changes out;
-    const auto addAll = []( QStringList& list, const QStringList& names )
+    QStringList out;
+    for ( const auto& option : chosen )
     {
-        for ( const auto& name : names )
+        if ( option.installed || !option.available )
         {
-            if ( !list.contains( name ) )
+            continue;
+        }
+        for ( const auto& p : option.missing )
+        {
+            if ( !out.contains( p ) )
             {
-                list << name;
+                out << p;
             }
         }
-    };
-    for ( const auto& item : items )
-    {
-        if ( item.alreadySatisfied || !item.installable )
-        {
-            continue;
-        }
-        if ( item.kind == Kind::Remove )
-        {
-            addAll( out.remove, item.packages );
-            continue;
-        }
-        addAll( out.install, item.packages );
-        addAll( out.remove, item.replaces );
-        addAll( out.enable, item.services );
     }
     return out;
 }
 
 QStringList
-helperArgs( const QList< Item >& items )
+explorerInstallArguments( const QStringList& packages )
 {
-    const Changes c = changes( items );
-    if ( c.isEmpty() )
+    QStringList args;
+    for ( const auto& p : packages )
+    {
+        // Package names only: never an empty or option-like argument.
+        if ( p.isEmpty() || p.startsWith( QLatin1Char( '-' ) ) || args.contains( p ) )
+        {
+            continue;
+        }
+        args << p;
+    }
+    if ( args.isEmpty() )
     {
         return { };
     }
-    QStringList args { QString::fromLatin1( HelperProtocol::kVerbInstallDrivers ) };
-    const auto addOption = [ &args ]( const char* option, const QStringList& names )
-    {
-        for ( const auto& name : names )
-        {
-            args << QString::fromLatin1( option ) << name;
-        }
-    };
-    addOption( HelperProtocol::kOptRemove, c.remove );
-    addOption( HelperProtocol::kOptInstall, c.install );
-    addOption( HelperProtocol::kOptEnable, c.enable );
+    args.prepend( QStringLiteral( "--install" ) );
     return args;
 }
 
-bool
-touchesMicrocode( const Changes& changes )
+QStringList
+explorerSettingsArguments()
 {
-    const auto isMicrocode
-        = []( const QString& p ) { return p == QLatin1String( "amd-ucode" ) || p == QLatin1String( "intel-ucode" ); };
-    return std::any_of( changes.install.begin(), changes.install.end(), isMicrocode )
-        || std::any_of( changes.remove.begin(), changes.remove.end(), isMicrocode );
-}
-
-QSet< QString >
-candidatePackages()
-{
-    QSet< QString > out;
-    for ( const auto p : DriverPackages::kPackages )
-    {
-        out.insert( QString::fromUtf8( p.data(), static_cast< qsizetype >( p.size() ) ) );
-    }
-    return out;
+    return { QStringLiteral( "--settings" ) };
 }
 
 }  // namespace DriverPlan

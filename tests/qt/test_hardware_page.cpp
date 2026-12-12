@@ -1,6 +1,7 @@
-// HardwarePage with hand-built scans: the rows it shows for a plan, which are checked, and the
-// confirmation text. Nothing is detected (showOverview()/rescan() are never called) and Apply is
-// never confirmed, so neither the real hardware nor pkexec is involved. Runs offscreen.
+// HardwarePage with hand-built scans: the status it shows, the options, which can be checked, and
+// what "Install with Explorer" and "Enable Chaotic-AUR in Explorer" would start. Nothing is
+// detected (showOverview()/rescan() are never called) and Explorer is never started: a fake
+// launcher records the command line. Runs offscreen.
 
 #include "dialogs/HardwarePage.h"
 #include "utils/DriverPlan.h"
@@ -17,6 +18,8 @@ using namespace HardwareInfo;
 namespace
 {
 
+const QString kExplorer = QStringLiteral( "/usr/bin/explorer" );
+
 Gpu
 gpu( GpuVendor vendor, std::uint16_t vendorId, std::uint16_t deviceId, const QString& name, const QString& driver )
 {
@@ -29,10 +32,18 @@ gpu( GpuVendor vendor, std::uint16_t vendorId, std::uint16_t deviceId, const QSt
     return g;
 }
 
-// An AMD desktop with a GTX 1080 still on the current driver (which dropped Pascal) and a second,
-// driverless card; nvidia-prime and intel-ucode are installed.
 HardwarePage::Scan
-pascalScan( bool chaoticAur )
+finish( HardwarePage::Scan scan, bool explorer = true )
+{
+    scan.plan = DriverPlan::describe( scan.machine, scan.state );
+    scan.explorerPath = explorer ? kExplorer : QString();
+    return scan;
+}
+
+// An AMD desktop with a GTX 1080 (which the current driver dropped) still on nvidia-open, and a
+// Radeon; intel-ucode is installed but not amd-ucode.
+HardwarePage::Scan
+pascalScan( bool chaoticAur, bool explorer = true )
 {
     HardwarePage::Scan scan;
     scan.machine.cpu.vendor = CpuVendor::Amd;
@@ -48,12 +59,40 @@ pascalScan( bool chaoticAur )
     scan.state.kernels = { "linux" };
     scan.state.multilibEnabled = false;
     scan.state.chaoticAurEnabled = chaoticAur;
-    scan.plan = DriverPlan::recommend( scan.machine, scan.state );
-    return scan;
+    return finish( scan, explorer );
+}
+
+// An Intel laptop with an RTX 3060 on nouveau and nvidia-open installed (not booted with it yet).
+HardwarePage::Scan
+hybridScan()
+{
+    HardwarePage::Scan scan;
+    scan.machine.cpu.vendor = CpuVendor::Intel;
+    scan.machine.cpu.model = QStringLiteral( "13th Gen Intel(R) Core(TM) i7-13700H" );
+    scan.machine.cpu.threads = 20;
+    scan.machine.gpus = {
+        gpu( GpuVendor::Intel,
+             0x8086,
+             0xA7A0,
+             QStringLiteral( "Intel Corporation Raptor Lake-P [Iris Xe Graphics]" ),
+             "i915" ),
+        gpu( GpuVendor::Nvidia,
+             0x10de,
+             0x2520,
+             QStringLiteral( "NVIDIA Corporation GA106M [GeForce RTX 3060 Mobile / Max-Q]" ),
+             "nouveau" ),
+    };
+    scan.machine.memoryKiB = 16ULL * 1024 * 1024;
+    scan.state.installedPackages
+        = { "intel-ucode", "mesa", "vulkan-intel", "nvidia-open", "nvidia-utils", "nvidia-settings" };
+    scan.state.kernels = { "linux" };
+    scan.state.multilibEnabled = true;
+    scan.state.chaoticAurEnabled = true;
+    return finish( scan );
 }
 
 QList< QCheckBox* >
-itemBoxes( const HardwarePage& page )
+optionBoxes( const HardwarePage& page )
 {
     return page.findChildren< QCheckBox* >( QStringLiteral( "hwItem" ) );
 }
@@ -61,7 +100,7 @@ itemBoxes( const HardwarePage& page )
 QCheckBox*
 boxTitled( const HardwarePage& page, const QString& title )
 {
-    for ( auto* box : itemBoxes( page ) )
+    for ( auto* box : optionBoxes( page ) )
     {
         if ( box->text() == title )
         {
@@ -78,6 +117,13 @@ hasLabel( const HardwarePage& page, const QString& text )
     return std::any_of( labels.begin(), labels.end(), [ & ]( const QLabel* l ) { return l->text() == text; } );
 }
 
+bool
+hasLabelContaining( const HardwarePage& page, const QString& text )
+{
+    const auto labels = page.findChildren< QLabel* >();
+    return std::any_of( labels.begin(), labels.end(), [ & ]( const QLabel* l ) { return l->text().contains( text ); } );
+}
+
 QPushButton*
 buttonTitled( const HardwarePage& page, const QString& text )
 {
@@ -92,15 +138,21 @@ buttonTitled( const HardwarePage& page, const QString& text )
 }
 
 QStringList
-ids( const QList< DriverPlan::Item >& items )
+ids( const QList< DriverPlan::Option >& options )
 {
     QStringList out;
-    for ( const auto& item : items )
+    for ( const auto& option : options )
     {
-        out << item.id;
+        out << option.id;
     }
     return out;
 }
+
+struct Launch
+{
+    QString program;
+    QStringList arguments;
+};
 
 }  // namespace
 
@@ -116,8 +168,8 @@ private Q_SLOTS:
 
         QVERIFY( hasLabel( page, "AMD Ryzen 7 5800X 8-Core Processor" ) );
         QVERIFY( hasLabel( page, "NVIDIA Corporation GP104 [GeForce GTX 1080]" ) );
-        QVERIFY( hasLabel( page, "No driver loaded" ) );
-        QVERIFY( hasLabel( page, "Driver in use: amdgpu" ) );
+        QVERIFY( hasLabel( page, "Driver in use: No driver loaded" ) );
+        QVERIFY( hasLabel( page, "Driver in use: amdgpu (open-source driver)" ) );
         QVERIFY( hasLabel( page, "32.0 GiB" ) );
         QVERIFY( !hasLabel( page, "Running in a KVM virtual machine" ) );
 
@@ -136,141 +188,171 @@ private Q_SLOTS:
         auto scan = pascalScan( true );
         scan.machine.virtualization = Virtualization::Kvm;
         scan.machine.virtualizationName = "kvm";
+        scan = finish( scan );
         HardwarePage page( false );
         page.showScan( scan );
         QVERIFY( hasLabel( page, "Running in a KVM virtual machine" ) );
+        QVERIFY( hasLabelContaining( page, "Virtual machines don't load microcode" ) );
+        // The microcode can still be installed.
+        QVERIFY( boxTitled( page, "AMD processor microcode" )->isEnabled() );
     }
 
-    void oneRowPerItemRecommendedChecked()
+    void nothingIsCheckedOrRecommended()
     {
         const auto scan = pascalScan( true );
         HardwarePage page( true );
         page.showScan( scan );
 
-        QCOMPARE( itemBoxes( page ).size(), scan.plan.items.size() );
-        QStringList recommended;
-        for ( const auto& item : scan.plan.items )
+        int notInstalled = 0;
+        for ( const auto& option : scan.plan.options )
         {
-            auto* box = boxTitled( page, item.title );
-            QVERIFY2( box, qPrintable( item.id ) );
-            if ( item.alreadySatisfied )
+            auto* box = boxTitled( page, option.title );
+            if ( option.installed )
             {
-                // Shown switched on ("Installed"), but not part of what Apply does.
-                QVERIFY( !box->isEnabled() );
-                QVERIFY( box->isChecked() );
+                QVERIFY2( !box, qPrintable( option.id ) );
                 continue;
             }
-            QCOMPARE( box->isChecked(), item.recommended );
-            if ( item.recommended )
-            {
-                recommended << item.id;
-            }
+            ++notInstalled;
+            QVERIFY2( box, qPrintable( option.id ) );
+            QVERIFY( !box->isChecked() );
+            QCOMPARE( box->isEnabled(), option.available );
         }
-        QCOMPARE( ids( page.checkedItems() ), recommended );
-        QVERIFY( recommended.contains( "nvidia-580xx" ) );
-        QVERIFY( recommended.contains( "microcode-amd" ) );
+        QCOMPARE( optionBoxes( page ).size(), notInstalled );
+        QVERIFY( page.checkedOptions().isEmpty() );
+        QVERIFY( !hasLabel( page, "Recommended" ) );
+        QVERIFY( !hasLabelContaining( page, "Remove" ) );
 
-        QVERIFY( hasLabel( page, "Replaces: nvidia-open, nvidia-utils, nvidia-settings, nvidia-prime" ) );
-        QVERIFY( hasLabel( page, "Removes: intel-ucode" ) );
-        QVERIFY( hasLabel( page, "Restart needed afterwards" ) );
-
-        auto* apply = buttonTitled( page, "Apply" );
-        QVERIFY( apply );
-        QVERIFY( apply->isEnabled() );
-        for ( auto* box : itemBoxes( page ) )
-        {
-            box->setChecked( false );
-        }
-        QVERIFY( !apply->isEnabled() );
-        QVERIFY( page.checkedItems().isEmpty() );
+        auto* install = buttonTitled( page, "Install with Explorer" );
+        QVERIFY( install );
+        QVERIFY( !install->isEnabled() );
+        boxTitled( page, "NVIDIA 580 legacy driver" )->setChecked( true );
+        QVERIFY( install->isEnabled() );
+        QCOMPARE( ids( page.checkedOptions() ), QStringList { "nvidia-580xx" } );
+        boxTitled( page, "NVIDIA 580 legacy driver" )->setChecked( false );
+        QVERIFY( !install->isEnabled() );
     }
 
-    void satisfiedItemsAreInstalledAndDisabled()
+    void graphicsStatus()
+    {
+        HardwarePage page( false );
+        page.showScan( hybridScan() );
+
+        QVERIFY( hasLabel( page, "Driver in use: nouveau (open-source driver)" ) );
+        QVERIFY( hasLabel( page, "Driver in use: i915 (open-source driver)" ) );
+        QVERIFY( hasLabel( page, "Installed: nvidia-open, nvidia-utils, nvidia-settings" ) );
+        QVERIFY( hasLabelContaining( page, "but not in use. ALG's boot menu has two entries" ) );
+        QVERIFY( hasLabel( page, "Mesa provides OpenGL for this card." ) );
+    }
+
+    void installedOptionsShowInstalled()
     {
         auto scan = pascalScan( true );
         scan.state.installedPackages << "amd-ucode";
-        scan.plan = DriverPlan::recommend( scan.machine, scan.state );
+        scan = finish( scan );
         HardwarePage page( true );
         page.showScan( scan );
 
-        auto* box = boxTitled( page, "AMD processor microcode" );
-        QVERIFY( box );
-        QVERIFY( !box->isEnabled() );
+        QVERIFY( !boxTitled( page, "AMD processor microcode" ) );
+        QVERIFY( hasLabel( page, "AMD processor microcode" ) );
         QVERIFY( hasLabel( page, "Installed" ) );
-        QVERIFY( !ids( page.checkedItems() ).contains( "microcode-amd" ) );
+        QVERIFY( !ids( page.checkedOptions() ).contains( "microcode-amd" ) );
     }
 
-    void uninstallableItemsExplainWhy()
+    void chaoticAurDisabled()
     {
         HardwarePage page( true );
+        QList< Launch > launches;
+        page.setLauncher(
+            [ & ]( const QString& program, const QStringList& args )
+            {
+                launches << Launch { program, args };
+                return true;
+            } );
         page.showScan( pascalScan( false ) );
 
         auto* box = boxTitled( page, "NVIDIA 580 legacy driver" );
         QVERIFY( box );
         QVERIFY( !box->isEnabled() );
         QVERIFY( !box->isChecked() );
-        QVERIFY( buttonTitled( page, "Open Explorer (Settings tab)" ) );
-        const auto labels = page.findChildren< QLabel* >( "hwNote" );
-        QCOMPARE( labels.size(), 1 );
-        QVERIFY( labels.front()->text().contains( "Chaotic-AUR" ) );
-        QVERIFY( !ids( page.checkedItems() ).contains( "nvidia-580xx" ) );
+        QVERIFY( hasLabel( page, "Needs the Chaotic-AUR repository, which is not enabled." ) );
+        QVERIFY( !ids( page.checkedOptions() ).contains( "nvidia-580xx" ) );
+
+        auto* enable = buttonTitled( page, "Enable Chaotic-AUR in Explorer" );
+        QVERIFY( enable );
+        QVERIFY( enable->isEnabled() );
+        enable->click();
+        QCOMPARE( launches.size(), 1 );
+        QCOMPARE( launches[ 0 ].program, kExplorer );
+        QCOMPARE( launches[ 0 ].arguments, QStringList { "--settings" } );
+    }
+
+    void installWithExplorer()
+    {
+        HardwarePage page( true );
+        QList< Launch > launches;
+        page.setLauncher(
+            [ & ]( const QString& program, const QStringList& args )
+            {
+                launches << Launch { program, args };
+                return true;
+            } );
+        page.showScan( hybridScan() );
+
+        boxTitled( page, "Vulkan for Intel graphics" )->setChecked( true );
+        boxTitled( page, "NVIDIA driver" )->setChecked( true );
+        boxTitled( page, "Run apps on the NVIDIA card (prime-run)" )->setChecked( true );
+        buttonTitled( page, "Install with Explorer" )->click();
+
+        QCOMPARE( launches.size(), 1 );
+        QCOMPARE( launches[ 0 ].program, kExplorer );
+        // Only what is missing, in option order: vulkan-intel and the NVIDIA packages are installed.
+        QCOMPARE( launches[ 0 ].arguments,
+                  ( QStringList { "--install", "lib32-vulkan-intel", "lib32-nvidia-utils", "nvidia-prime" } ) );
+        QVERIFY( hasLabel( page, "Explorer opened; finish the installation there, then press Rescan." ) );
+    }
+
+    void launchFailureIsReported()
+    {
+        HardwarePage page( true );
+        page.setLauncher( []( const QString&, const QStringList& ) { return false; } );
+        QStringList toasts;
+        connect( &page, &HardwarePage::toastRequested, this, [ & ]( const QString& t ) { toasts << t; } );
+        page.showScan( hybridScan() );
+        boxTitled( page, "NVIDIA driver" )->setChecked( true );
+        buttonTitled( page, "Install with Explorer" )->click();
+        QCOMPARE( toasts, QStringList { "Could not start Explorer" } );
+        QVERIFY( !hasLabelContaining( page, "Explorer opened" ) );
+    }
+
+    void withoutExplorer()
+    {
+        HardwarePage page( true );
+        QList< Launch > launches;
+        page.setLauncher(
+            [ & ]( const QString& program, const QStringList& args )
+            {
+                launches << Launch { program, args };
+                return true;
+            } );
+        page.showScan( pascalScan( false, false ) );
+
+        QVERIFY( hasLabel( page, "Install Explorer (ALG's app store) to install drivers" ) );
+        auto* install = buttonTitled( page, "Install with Explorer" );
+        boxTitled( page, "AMD processor microcode" )->setChecked( true );
+        QVERIFY( !install->isEnabled() );
+        install->click();
+        QVERIFY( !buttonTitled( page, "Enable Chaotic-AUR in Explorer" )->isEnabled() );
+        QVERIFY( launches.isEmpty() );
     }
 
     void rescanResultReplacesRows()
     {
         HardwarePage page( true );
         page.showScan( pascalScan( true ) );
-        const auto before = itemBoxes( page ).size();
+        const auto before = optionBoxes( page ).size();
         page.showScan( pascalScan( true ) );
         QCoreApplication::sendPostedEvents( nullptr, QEvent::DeferredDelete );
-        QCOMPARE( itemBoxes( page ).size(), before );
-    }
-
-    void confirmationListsChangesAndCommands()
-    {
-        HardwarePage page( true );
-        page.showScan( pascalScan( true ) );
-        // Removing the other vendor's microcode is offered, not recommended.
-        auto* intel = boxTitled( page, "Remove intel-ucode" );
-        QVERIFY( intel );
-        QVERIFY( !intel->isChecked() );
-        intel->setChecked( true );
-        const QString text = HardwarePage::confirmationText( DriverPlan::changes( page.checkedItems() ) );
-
-        QVERIFY2( text.contains( "Remove: intel-ucode, nvidia-open, nvidia-utils, nvidia-settings, nvidia-prime" ),
-                  qPrintable( text ) );
-        QVERIFY2( text.contains( "Install: amd-ucode, nvidia-580xx-dkms, nvidia-580xx-utils, nvidia-580xx-settings, "
-                                 "linux-headers, nvidia-prime" ),
-                  qPrintable( text ) );
-        QVERIFY( text.contains(
-            "pacman -Rns --noconfirm -- intel-ucode nvidia-open nvidia-utils nvidia-settings nvidia-prime" ) );
-        QVERIFY( text.contains( "pacman -Syu --needed --noconfirm -- amd-ucode nvidia-580xx-dkms" ) );
-        QVERIFY( text.contains( "grub-mkconfig -o /boot/grub/grub.cfg" ) );
-        QVERIFY( !text.contains( "systemctl" ) );
-    }
-
-    void confirmationForServices()
-    {
-        DriverPlan::Changes changes;
-        changes.install = { "open-vm-tools" };
-        changes.enable = { "vmtoolsd.service", "vmware-vmblock-fuse.service" };
-        const QString text = HardwarePage::confirmationText( changes );
-        QVERIFY( text.contains( "Enable: vmtoolsd.service, vmware-vmblock-fuse.service" ) );
-        QVERIFY( text.contains( "systemctl enable -- vmtoolsd.service vmware-vmblock-fuse.service" ) );
-        QVERIFY( !text.contains( "pacman -Rns" ) );
-        QVERIFY( !text.contains( "grub-mkconfig" ) );
-    }
-
-    void applyIsGuardedByOtherOperations()
-    {
-        HardwarePage page( true );
-        page.showScan( pascalScan( true ) );
-        page.setOtherOperationRunning( [] { return true; } );
-        QStringList toasts;
-        connect( &page, &HardwarePage::toastRequested, this, [ & ]( const QString& t ) { toasts << t; } );
-        buttonTitled( page, "Apply" )->click();
-        QCOMPARE( toasts, QStringList { "An update is already running" } );
-        QVERIFY( !page.isApplying() );
+        QCOMPARE( optionBoxes( page ).size(), before );
     }
 };
 

@@ -2,7 +2,6 @@
 #include "AppPalette.h"
 #include "PageChrome.h"
 #include "utils/Hardware.h"
-#include "utils/Updates.h"
 
 #include <spdlog/spdlog.h>
 
@@ -14,13 +13,9 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMessageBox>
-#include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QScrollBar>
-#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -32,8 +27,7 @@ namespace
 {
 
 using DriverPlan::Category;
-using DriverPlan::Item;
-using DriverPlan::Kind;
+using DriverPlan::Option;
 
 constexpr int kCopiedLabelMs = 2000;
 
@@ -93,13 +87,25 @@ joined( const QStringList& names )
     return names.join( QStringLiteral( ", " ) );
 }
 
+QFrame*
+card( QVBoxLayout*& layout )
+{
+    auto* frame = new QFrame();
+    frame->setObjectName( "hwCard" );
+    layout = new QVBoxLayout( frame );
+    layout->setContentsMargins( 12, 10, 12, 10 );
+    layout->setSpacing( 4 );
+    return frame;
+}
+
 HardwarePage::Scan
 detectAll()
 {
     HardwarePage::Scan scan;
     scan.machine = Hardware::detect();
     scan.state = Hardware::readSystemState();
-    scan.plan = DriverPlan::recommend( scan.machine, scan.state );
+    scan.plan = DriverPlan::describe( scan.machine, scan.state );
+    scan.explorerPath = QStandardPaths::findExecutable( QStringLiteral( "explorer" ) );
     return scan;
 }
 
@@ -108,8 +114,9 @@ detectAll()
 HardwarePage::HardwarePage( bool dark, QWidget* parent )
     : QWidget( parent )
     , dark( dark )
+    , launcher( []( const QString& program, const QStringList& arguments )
+                { return QProcess::startDetached( program, arguments ); } )
     , scanWatcher( new QFutureWatcher< Scan >( this ) )
-    , runner( new Updates::Runner( this ) )
 {
     connect( scanWatcher,
              &QFutureWatcherBase::finished,
@@ -119,43 +126,15 @@ HardwarePage::HardwarePage( bool dark, QWidget* parent )
                  setScanning( false );
                  showScan( scanWatcher->result() );
              } );
-    connect( runner,
-             &Updates::Runner::lineOutput,
-             this,
-             [ this ]( const QString& line )
-             {
-                 log->appendPlainText( line );
-                 log->verticalScrollBar()->setValue( log->verticalScrollBar()->maximum() );
-             } );
-    connect( runner, &Updates::Runner::finished, this, &HardwarePage::onApplyFinished );
 
     auto* outer = new QVBoxLayout( this );
     outer->setContentsMargins( 0, 0, 0, 0 );
     outer->setSpacing( 0 );
 
-    stack = new QStackedWidget( this );
-    overview = buildOverview();
-    logView = buildLogView();
-    stack->addWidget( overview );
-    stack->addWidget( logView );
-    outer->addWidget( stack, 1 );
-
-    applyTheme( dark );
-    refreshButtons();
-}
-
-QWidget*
-HardwarePage::buildOverview()
-{
-    auto* page = new QWidget();
-    auto* outer = new QVBoxLayout( page );
-    outer->setContentsMargins( 0, 0, 0, 0 );
-    outer->setSpacing( 0 );
-
-    const auto header = PageChrome::buildSubHeader( tr( "Hardware and Drivers" ), AppPalette::forSystem( dark ), page );
-    overviewHeader = header.widget;
-    connect( header.backButton, &QPushButton::clicked, this, &HardwarePage::backRequested );
-    outer->addWidget( header.widget );
+    const auto sub = PageChrome::buildSubHeader( tr( "Hardware and Drivers" ), AppPalette::forSystem( dark ), this );
+    header = sub.widget;
+    connect( sub.backButton, &QPushButton::clicked, this, &HardwarePage::backRequested );
+    outer->addWidget( sub.widget );
 
     auto* scroll = new QScrollArea();
     scroll->setObjectName( "hwScroll" );
@@ -170,11 +149,6 @@ HardwarePage::buildOverview()
     resultsLayout->setContentsMargins( 18, 14, 18, 14 );
     resultsLayout->setSpacing( 10 );
 
-    restartBanner = label( tr( "Restart your computer to use the new drivers." ), "hwRestartBanner" );
-    restartBanner->setAlignment( Qt::AlignCenter );
-    restartBanner->hide();
-    resultsLayout->addWidget( restartBanner );
-
     busyLabel = label( tr( "Detecting hardware..." ), "hwSecondary" );
     busyLabel->setAlignment( Qt::AlignCenter );
     busyLabel->hide();
@@ -183,6 +157,11 @@ HardwarePage::buildOverview()
 
     scroll->setWidget( content );
     outer->addWidget( scroll, 1 );
+
+    statusLabel = label( QString(), "hwStatus" );
+    statusLabel->setContentsMargins( 18, 8, 18, 0 );
+    statusLabel->hide();
+    outer->addWidget( statusLabel );
 
     auto* buttons = new QHBoxLayout();
     buttons->setContentsMargins( 18, 12, 18, 12 );
@@ -200,66 +179,25 @@ HardwarePage::buildOverview()
     rescanButton->setFocusPolicy( Qt::NoFocus );
     connect( rescanButton, &QPushButton::clicked, this, &HardwarePage::rescan );
 
-    applyButton = new QPushButton( tr( "Apply" ) );
-    applyButton->setObjectName( "primaryButton" );
-    applyButton->setFocusPolicy( Qt::NoFocus );
-    connect( applyButton, &QPushButton::clicked, this, &HardwarePage::onApplyClicked );
+    installButton = new QPushButton( tr( "Install with Explorer" ) );
+    installButton->setObjectName( "primaryButton" );
+    installButton->setFocusPolicy( Qt::NoFocus );
+    connect( installButton, &QPushButton::clicked, this, &HardwarePage::installWithExplorer );
 
     buttons->addWidget( copyButton );
     buttons->addWidget( copiedLabel );
     buttons->addStretch( 1 );
     buttons->addWidget( rescanButton );
-    buttons->addWidget( applyButton );
+    buttons->addWidget( installButton );
     outer->addLayout( buttons );
 
-    return page;
-}
-
-QWidget*
-HardwarePage::buildLogView()
-{
-    auto* page = new QWidget();
-    auto* outer = new QVBoxLayout( page );
-    outer->setContentsMargins( 0, 0, 0, 0 );
-    outer->setSpacing( 0 );
-
-    const auto header = PageChrome::buildSubHeader( tr( "Applying Drivers" ), AppPalette::forSystem( dark ), page );
-    logHeader = header.widget;
-    connect( header.backButton, &QPushButton::clicked, this, &HardwarePage::showOverview );
-    outer->addWidget( header.widget );
-
-    auto* content = new QWidget();
-    auto* layout = new QVBoxLayout( content );
-    layout->setContentsMargins( 12, 10, 12, 10 );
-    layout->setSpacing( 8 );
-
-    logStatus = label( QString(), "hwLogStatus" );
-    layout->addWidget( logStatus );
-
-    log = new QPlainTextEdit();
-    log->setObjectName( "logView" );
-    log->setReadOnly( true );
-    log->setLineWrapMode( QPlainTextEdit::WidgetWidth );
-    layout->addWidget( log, 1 );
-    outer->addWidget( content, 1 );
-
-    auto* buttons = new QHBoxLayout();
-    buttons->setContentsMargins( 18, 12, 18, 12 );
-    logCloseButton = new QPushButton( tr( "Applying..." ) );
-    logCloseButton->setObjectName( "primaryButton" );
-    logCloseButton->setFocusPolicy( Qt::NoFocus );
-    logCloseButton->setEnabled( false );
-    connect( logCloseButton, &QPushButton::clicked, this, &HardwarePage::showOverview );
-    buttons->addWidget( logCloseButton );
-    outer->addLayout( buttons );
-
-    return page;
+    applyTheme( dark );
+    refreshButtons();
 }
 
 void
 HardwarePage::showOverview()
 {
-    stack->setCurrentWidget( overview );
     if ( !scanned && !scanning )
     {
         rescan();
@@ -271,57 +209,50 @@ HardwarePage::applyTheme( bool isDark )
 {
     dark = isDark;
     const auto& palette = AppPalette::forSystem( dark );
-    const QString card = dark ? QStringLiteral( "#32353b" ) : QStringLiteral( "#ffffff" );
+    const QString cardBg = dark ? QStringLiteral( "#32353b" ) : QStringLiteral( "#ffffff" );
     const QString warning = dark ? QStringLiteral( "#f0b45a" ) : QStringLiteral( "#a35a00" );
     const QString ok = dark ? QStringLiteral( "#7fd18b" ) : QStringLiteral( "#1e7b34" );
-    const QString banner = dark ? QStringLiteral( "#3d4a6b" ) : QStringLiteral( "#dbe6ff" );
 
     setStyleSheet( QString( "QScrollArea#hwScroll, QWidget#hwScrollContent { background: transparent; border: none; }"
                             "QLabel#hwSection { font-size: 12px; font-weight: 600; color: %3; }"
                             "QLabel#hwCategory { font-size: 12px; font-weight: 600; color: %2; }"
                             "QLabel#hwKey { font-size: 13px; color: %2; }"
                             "QLabel#hwValue { font-size: 13px; color: %1; }"
+                            "QLabel#hwGpuName { font-size: 14px; font-weight: 600; color: %1; }"
                             "QLabel#hwSecondary { font-size: 12px; color: %2; }"
                             "QLabel#hwPackages { font-size: 12px; color: %2; font-family: monospace; }"
-                            "QLabel#hwWarning { font-size: 12px; font-weight: 600; color: %5; }"
                             "QLabel#hwNote { font-size: 12px; color: %5; }"
                             "QLabel#hwInstalled { font-size: 12px; font-weight: 600; color: %6; }"
                             "QLabel#hwRestart { font-size: 12px; color: %3; }"
-                            "QLabel#hwRestartBanner { font-size: 14px; font-weight: 600; color: %1; "
-                            "background-color: %7; border-radius: 6px; padding: 10px; }"
-                            "QLabel#hwLogStatus { font-size: 13px; font-weight: 600; color: %1; }"
-                            "QFrame#hwCard { background-color: %4; border: 1px solid %8; border-radius: 8px; }"
+                            "QLabel#hwStatus { font-size: 13px; color: %1; }"
+                            "QLabel#hwItemTitle { font-size: 14px; font-weight: 600; color: %1; }"
+                            "QFrame#hwCard { background-color: %4; border: 1px solid %7; border-radius: 8px; }"
                             "QCheckBox#hwItem { font-size: 14px; font-weight: 600; color: %1; }"
                             "QPushButton#hwLinkButton { background: none; border: none; color: %3; font-size: 12px; "
                             "padding: 0; text-align: left; }" )
                        .arg( palette.primaryText,
                              palette.mutedText,
                              palette.accentText,
-                             card,
+                             cardBg,
                              warning,
                              ok,
-                             banner,
                              palette.dividerColor ) );
 
-    if ( overviewHeader )
+    if ( header )
     {
-        PageChrome::styleSubHeader( overviewHeader, palette );
-    }
-    if ( logHeader )
-    {
-        PageChrome::styleSubHeader( logHeader, palette );
+        PageChrome::styleSubHeader( header, palette );
     }
 }
 
 void
 HardwarePage::rescan()
 {
-    if ( scanning || isApplying() )
+    if ( scanning )
     {
         return;
     }
     setScanning( true );
-    // Pure file reads (see Hardware.h); nothing here touches `this`.
+    // Pure file reads (see Hardware.h) and a PATH lookup; nothing here touches `this`.
     scanWatcher->setFuture( QtConcurrent::run( detectAll ) );
 }
 
@@ -356,11 +287,15 @@ HardwarePage::showScan( const Scan& scan )
     layout->addWidget( buildHardwareSection( scan ) );
     layout->addWidget( buildDriversSection( scan ) );
 
-    // After the banner and the busy label, before the stretch.
+    // After the busy label, before the stretch.
     resultsLayout->insertWidget( resultsLayout->count() - 1, results );
-    restartBanner->setVisible( restartPending );
 
-    spdlog::debug( "Hardware page: {} GPU(s), {} driver item(s)", scan.machine.gpus.size(), scan.plan.items.size() );
+    statusLabel->clear();
+    statusLabel->hide();
+    spdlog::debug( "Hardware page: {} GPU(s), {} driver option(s), explorer {}",
+                   scan.machine.gpus.size(),
+                   scan.plan.options.size(),
+                   scan.explorerPath.isEmpty() ? "not found" : scan.explorerPath.toStdString() );
     refreshButtons();
 }
 
@@ -418,11 +353,7 @@ HardwarePage::buildHardwareSection( const Scan& scan )
     }
     for ( qsizetype i = 0; i < machine.gpus.size(); ++i )
     {
-        const auto& gpu = machine.gpus.at( i );
-        QLabel* driver = gpu.kernelDriver.isEmpty()
-            ? label( tr( "No driver loaded" ), "hwWarning" )
-            : label( tr( "Driver in use: %1" ).arg( gpu.kernelDriver ), "hwSecondary" );
-        addRow( i == 0 ? tr( "Graphics" ) : QString(), stacked( { label( gpu.name, "hwValue" ), driver } ) );
+        addRow( i == 0 ? tr( "Graphics" ) : QString(), label( machine.gpus.at( i ).name, "hwValue" ) );
     }
     if ( Hardware::hasHybridGraphics( machine ) )
     {
@@ -448,307 +379,229 @@ HardwarePage::buildHardwareSection( const Scan& scan )
 QWidget*
 HardwarePage::buildDriversSection( const Scan& scan )
 {
+    const auto& plan = scan.plan;
+
     auto* section = new QWidget();
     auto* layout = new QVBoxLayout( section );
     layout->setContentsMargins( 0, 0, 0, 0 );
     layout->setSpacing( 6 );
     layout->addWidget( label( tr( "Drivers" ), "hwSection" ) );
 
-    if ( scan.plan.items.isEmpty() )
+    const auto addCategoryTitle = [ & ]( Category category )
     {
-        layout->addWidget(
-            label( tr( "Nothing to install or remove: no drivers are needed for this hardware." ), "hwSecondary" ) );
-        return section;
-    }
-
-    for ( const auto category :
-          { Category::Microcode, Category::Graphics, Category::HybridGraphics, Category::VirtualMachine } )
+        auto* title = label( categoryTitle( category ), "hwCategory" );
+        title->setContentsMargins( 2, 4, 0, 0 );
+        layout->addWidget( title );
+    };
+    const auto addOptions = [ & ]( Category category, qsizetype gpuIndex )
     {
-        bool first = true;
-        for ( const auto& item : scan.plan.items )
+        for ( const auto& option : plan.options )
         {
-            if ( item.category != category )
+            if ( option.category != category || option.gpuIndex != gpuIndex )
             {
                 continue;
             }
-            if ( first )
+            if ( gpuIndex < 0 )
             {
-                auto* title = label( categoryTitle( category ), "hwCategory" );
-                title->setContentsMargins( 2, 4, 0, 0 );
-                layout->addWidget( title );
-                first = false;
+                layout->addWidget( buildOptionRow( option ) );
+                continue;
             }
-            layout->addWidget( buildItemRow( item ) );
+            // Under its GPU's status card, indented so it reads as belonging to it.
+            auto* indent = new QWidget();
+            auto* indentLayout = new QHBoxLayout( indent );
+            indentLayout->setContentsMargins( 18, 0, 0, 0 );
+            indentLayout->addWidget( buildOptionRow( option ) );
+            layout->addWidget( indent );
         }
+    };
+    const auto hasOptions = [ & ]( Category category )
+    {
+        return std::any_of( plan.options.begin(),
+                            plan.options.end(),
+                            [ category ]( const Option& o ) { return o.category == category; } );
+    };
+
+    // Microcode: a note (unknown vendor, virtual machine) and the option for the CPU's vendor.
+    if ( !plan.microcodeNote.isEmpty() || hasOptions( Category::Microcode ) )
+    {
+        addCategoryTitle( Category::Microcode );
+        if ( !plan.microcodeNote.isEmpty() )
+        {
+            auto* note = label( plan.microcodeNote, "hwSecondary" );
+            note->setContentsMargins( 2, 0, 0, 0 );
+            layout->addWidget( note );
+        }
+        addOptions( Category::Microcode, -1 );
+    }
+
+    // Graphics: each GPU's status, followed by the options for it.
+    if ( !scan.machine.gpus.isEmpty() || !plan.graphicsNotes.isEmpty() )
+    {
+        addCategoryTitle( Category::Graphics );
+        for ( qsizetype i = 0; i < scan.machine.gpus.size() && i < plan.gpus.size(); ++i )
+        {
+            layout->addWidget( buildGpuStatus( scan.machine.gpus.at( i ), plan.gpus.at( i ) ) );
+            addOptions( Category::Graphics, i );
+        }
+        addOptions( Category::Graphics, -1 );
+        for ( const auto& note : plan.graphicsNotes )
+        {
+            auto* l = label( note, "hwSecondary" );
+            l->setContentsMargins( 2, 0, 0, 0 );
+            layout->addWidget( l );
+        }
+    }
+
+    for ( const auto category : { Category::HybridGraphics, Category::VirtualMachine } )
+    {
+        if ( hasOptions( category ) )
+        {
+            addCategoryTitle( category );
+            addOptions( category, -1 );
+        }
+    }
+
+    if ( scan.explorerPath.isEmpty() )
+    {
+        layout->addWidget( label( tr( "Install Explorer (ALG's app store) to install drivers" ), "hwNote" ) );
     }
     return section;
 }
 
 QWidget*
-HardwarePage::buildItemRow( const Item& item )
+HardwarePage::buildGpuStatus( const HardwareInfo::Gpu& gpu, const DriverPlan::GpuStatus& status )
 {
-    auto* card = new QFrame();
-    card->setObjectName( "hwCard" );
-    auto* layout = new QVBoxLayout( card );
-    layout->setContentsMargins( 12, 10, 12, 10 );
-    layout->setSpacing( 4 );
-
-    auto* top = new QHBoxLayout();
-    auto* box = new QCheckBox( item.title );
-    box->setObjectName( "hwItem" );
-    box->setFocusPolicy( Qt::NoFocus );
-    top->addWidget( box, 1 );
-
-    if ( item.alreadySatisfied )
+    QVBoxLayout* layout = nullptr;
+    auto* frame = card( layout );
+    layout->addWidget( label( gpu.name, "hwGpuName" ) );
+    layout->addWidget( label( tr( "Driver in use: %1" ).arg( status.driverInUse ),
+                              gpu.kernelDriver.isEmpty() ? "hwNote" : "hwValue" ) );
+    if ( !status.installedPackages.isEmpty() )
     {
-        // An installed item is shown switched on, but can't be switched off here.
-        box->setChecked( item.kind == Kind::Install );
-        box->setEnabled( false );
-        top->addWidget(
-            label( item.kind == Kind::Install ? tr( "Installed" ) : tr( "Nothing to do" ), "hwInstalled", false ) );
+        layout->addWidget( label( tr( "Installed: %1" ).arg( joined( status.installedPackages ) ), "hwPackages" ) );
     }
-    else if ( !item.installable )
+    for ( const auto& note : status.notes )
     {
-        box->setChecked( false );
-        box->setEnabled( false );
+        layout->addWidget( label( note, "hwSecondary" ) );
+    }
+    return frame;
+}
+
+QWidget*
+HardwarePage::buildOptionRow( const Option& option )
+{
+    QVBoxLayout* layout = nullptr;
+    auto* frame = card( layout );
+    auto* top = new QHBoxLayout();
+    QCheckBox* box = nullptr;
+    if ( option.installed )
+    {
+        top->addWidget( label( option.title, "hwItemTitle" ), 1 );
+        top->addWidget( label( tr( "Installed" ), "hwInstalled", false ) );
     }
     else
     {
-        box->setChecked( item.recommended );
-        if ( item.recommended )
-        {
-            top->addWidget( label( tr( "Recommended" ), "hwSecondary", false ) );
-        }
+        box = new QCheckBox( option.title );
+        box->setObjectName( "hwItem" );
+        box->setFocusPolicy( Qt::NoFocus );
+        box->setChecked( false );
+        box->setEnabled( option.available );
+        top->addWidget( box, 1 );
     }
     layout->addLayout( top );
 
-    layout->addWidget( label( item.reason, "hwSecondary" ) );
-
-    const QString verb = item.kind == Kind::Install ? tr( "Installs: %1" ) : tr( "Removes: %1" );
-    layout->addWidget( label( verb.arg( joined( item.packages ) ), "hwPackages" ) );
-    if ( !item.replaces.isEmpty() )
+    layout->addWidget( label( option.description, "hwSecondary" ) );
+    layout->addWidget( label( tr( "Packages: %1" ).arg( joined( option.packages ) ), "hwPackages" ) );
+    if ( !option.installed )
     {
-        layout->addWidget( label( tr( "Replaces: %1" ).arg( joined( item.replaces ) ), "hwPackages" ) );
-    }
-    if ( !item.services.isEmpty() )
-    {
-        layout->addWidget( label( tr( "Enables: %1" ).arg( joined( item.services ) ), "hwPackages" ) );
-    }
-    if ( item.needsReboot && !item.alreadySatisfied )
-    {
-        layout->addWidget( label( tr( "Restart needed afterwards" ), "hwRestart" ) );
-    }
-
-    if ( !item.installable && !item.alreadySatisfied )
-    {
-        layout->addWidget( label( item.note, "hwNote" ) );
-        if ( item.needsChaoticAur )
+        if ( option.needsRestart )
         {
-            auto* open = new QPushButton( tr( "Open Explorer (Settings tab)" ) );
-            open->setObjectName( "hwLinkButton" );
-            open->setCursor( Qt::PointingHandCursor );
-            open->setFocusPolicy( Qt::NoFocus );
-            const bool found = !QStandardPaths::findExecutable( QStringLiteral( "explorer" ) ).isEmpty();
-            open->setEnabled( found );
-            if ( !found )
-            {
-                open->setToolTip( tr( "Explorer is not installed" ) );
-            }
-            connect( open, &QPushButton::clicked, this, &HardwarePage::openExplorer );
-            layout->addWidget( open, 0, Qt::AlignLeft );
+            layout->addWidget( label( tr( "Restart needed afterwards" ), "hwRestart" ) );
+        }
+        for ( const auto& note : option.notes )
+        {
+            layout->addWidget( label( note, option.available ? "hwSecondary" : "hwNote" ) );
         }
     }
 
-    if ( !item.alreadySatisfied && item.installable )
+    if ( !option.available && option.needsChaoticAur )
     {
-        rows.append( { box, item } );
+        auto* open = new QPushButton( tr( "Enable Chaotic-AUR in Explorer" ) );
+        open->setObjectName( "hwLinkButton" );
+        open->setCursor( Qt::PointingHandCursor );
+        open->setFocusPolicy( Qt::NoFocus );
+        open->setEnabled( !current.explorerPath.isEmpty() );
+        connect( open, &QPushButton::clicked, this, &HardwarePage::openExplorerSettings );
+        layout->addWidget( open, 0, Qt::AlignLeft );
+    }
+
+    if ( box && option.available )
+    {
+        rows.append( { box, option } );
         connect( box, &QCheckBox::toggled, this, &HardwarePage::refreshButtons );
     }
-    return card;
+    return frame;
 }
 
-QList< Item >
-HardwarePage::checkedItems() const
+QList< Option >
+HardwarePage::checkedOptions() const
 {
-    QList< Item > items;
+    QList< Option > options;
     for ( const auto& row : rows )
     {
         if ( row.box->isChecked() )
         {
-            items << row.item;
+            options << row.option;
         }
     }
-    return items;
+    return options;
+}
+
+void
+HardwarePage::setLauncher( Launcher launch )
+{
+    launcher = std::move( launch );
 }
 
 void
 HardwarePage::refreshButtons()
 {
-    const bool busy = scanning || isApplying();
-    applyButton->setEnabled( !busy && !DriverPlan::changes( checkedItems() ).isEmpty() );
-    rescanButton->setEnabled( !busy );
+    const bool haveExplorer = !current.explorerPath.isEmpty();
+    installButton->setEnabled( !scanning && haveExplorer
+                               && !DriverPlan::packagesToInstall( checkedOptions() ).isEmpty() );
+    installButton->setToolTip( haveExplorer ? QString() : tr( "Explorer is not installed" ) );
+    rescanButton->setEnabled( !scanning );
     copyButton->setEnabled( scanned && !scanning );
 }
 
-bool
-HardwarePage::isApplying() const
+void
+HardwarePage::installWithExplorer()
 {
-    return runner->isRunning();
+    const QStringList args = DriverPlan::explorerInstallArguments( DriverPlan::packagesToInstall( checkedOptions() ) );
+    if ( scanning || args.isEmpty() || current.explorerPath.isEmpty() )
+    {
+        return;
+    }
+    spdlog::info( "Starting {} {}", current.explorerPath.toStdString(), args.join( ' ' ).toStdString() );
+    if ( !launcher( current.explorerPath, args ) )
+    {
+        Q_EMIT toastRequested( tr( "Could not start Explorer" ) );
+        return;
+    }
+    statusLabel->setText( tr( "Explorer opened; finish the installation there, then press Rescan." ) );
+    statusLabel->show();
 }
 
 void
-HardwarePage::setOtherOperationRunning( std::function< bool() > check )
+HardwarePage::openExplorerSettings()
 {
-    otherOperationRunning = std::move( check );
-}
-
-QString
-HardwarePage::confirmationText( const DriverPlan::Changes& changes )
-{
-    QStringList parts;
-    if ( !changes.remove.isEmpty() )
+    if ( current.explorerPath.isEmpty() || !launcher( current.explorerPath, DriverPlan::explorerSettingsArguments() ) )
     {
-        parts << tr( "Remove: %1" ).arg( joined( changes.remove ) );
-    }
-    if ( !changes.install.isEmpty() )
-    {
-        parts << tr( "Install: %1" ).arg( joined( changes.install ) );
-    }
-    if ( !changes.enable.isEmpty() )
-    {
-        parts << tr( "Enable: %1" ).arg( joined( changes.enable ) );
-    }
-
-    QStringList commands;
-    if ( !changes.remove.isEmpty() )
-    {
-        commands << QStringLiteral( "pacman -Rns --noconfirm -- %1" ).arg( changes.remove.join( ' ' ) );
-    }
-    if ( !changes.install.isEmpty() )
-    {
-        commands << QStringLiteral( "pacman -Syu --needed --noconfirm -- %1" ).arg( changes.install.join( ' ' ) );
-    }
-    if ( DriverPlan::touchesMicrocode( changes ) )
-    {
-        commands << tr( "grub-mkconfig -o /boot/grub/grub.cfg (if GRUB is installed)" );
-    }
-    if ( !changes.enable.isEmpty() )
-    {
-        commands << QStringLiteral( "systemctl enable -- %1" ).arg( changes.enable.join( ' ' ) );
-    }
-
-    QString text = parts.join( QLatin1Char( '\n' ) );
-    text += QStringLiteral( "\n\n" ) + tr( "Archer will run, as root:" ) + QLatin1Char( '\n' )
-        + commands.join( QLatin1Char( '\n' ) );
-    if ( !changes.install.isEmpty() )
-    {
-        text += QStringLiteral( "\n\n" )
-            + tr( "Installing also updates the whole system (-Syu), as Arch requires; pacman uses -Syyu instead "
-                  "if the mirror list changed since the last update." );
-    }
-    return text;
-}
-
-void
-HardwarePage::onApplyClicked()
-{
-    if ( isApplying() || scanning )
-    {
+        Q_EMIT toastRequested( tr( "Could not start Explorer" ) );
         return;
     }
-    if ( otherOperationRunning && otherOperationRunning() )
-    {
-        Q_EMIT toastRequested( tr( "An update is already running" ) );
-        return;
-    }
-    const QList< Item > items = checkedItems();
-    const auto changes = DriverPlan::changes( items );
-    if ( changes.isEmpty() )
-    {
-        return;
-    }
-
-    // Window-modal and asynchronous (open(), not exec()): no nested event loop.
-    auto* box = new QMessageBox( QMessageBox::Question,
-                                 tr( "Apply driver changes?" ),
-                                 confirmationText( changes ),
-                                 QMessageBox::Ok | QMessageBox::Cancel,
-                                 this );
-    box->setTextFormat( Qt::PlainText );
-    box->button( QMessageBox::Ok )->setText( tr( "Apply" ) );
-    box->setDefaultButton( QMessageBox::Cancel );
-    box->setAttribute( Qt::WA_DeleteOnClose );
-    connect( box,
-             &QMessageBox::finished,
-             this,
-             [ this, items ]( int answer )
-             {
-                 if ( answer == QMessageBox::Ok )
-                 {
-                     startApply( items );
-                 }
-             } );
-    box->open();
-}
-
-void
-HardwarePage::startApply( const QList< Item >& items )
-{
-    // The state may have changed while the dialog was open.
-    if ( isApplying() || scanning || ( otherOperationRunning && otherOperationRunning() ) )
-    {
-        Q_EMIT toastRequested( tr( "An update is already running" ) );
-        return;
-    }
-    const QStringList args = DriverPlan::helperArgs( items );
-    if ( args.isEmpty() )
-    {
-        return;
-    }
-    spdlog::info( "Driver changes started: archer-helper {}", args.join( ' ' ).toStdString() );
-    if ( !runner->start( args ) )
-    {
-        return;
-    }
-
-    appliedNeedsRestart
-        = std::any_of( items.begin(), items.end(), []( const Item& item ) { return item.needsReboot; } );
-    log->clear();
-    logStatus->setText( tr( "Applying driver changes. This can take a while; keep Archer open." ) );
-    logCloseButton->setEnabled( false );
-    logCloseButton->setText( tr( "Applying..." ) );
-    stack->setCurrentWidget( logView );
-    refreshButtons();
-    Q_EMIT toastRequested( tr( "Applying driver changes..." ) );
-}
-
-void
-HardwarePage::onApplyFinished( const ProcessRunner::Result& result )
-{
-    const QString summary = tr( "Driver changes %1" ).arg( ProcessRunner::describe( result ) );
-    log->appendPlainText( summary );
-    logCloseButton->setEnabled( true );
-    logCloseButton->setText( tr( "Close" ) );
-
-    if ( result.outcome == ProcessRunner::Outcome::Success )
-    {
-        spdlog::info( "Driver changes finished" );
-        restartPending = restartPending || appliedNeedsRestart;
-        logStatus->setText( restartPending ? tr( "Done. Restart your computer to use the new drivers." )
-                                           : tr( "Done." ) );
-        Q_EMIT toastRequested( tr( "Driver changes applied" ) );
-    }
-    else
-    {
-        spdlog::error( "{}", summary.toStdString() );
-        logStatus->setText( summary );
-        Q_EMIT toastRequested( summary );
-    }
-
-    refreshButtons();
-    // Whatever happened, show what is installed now. The log view stays until the user closes it.
-    rescan();
-    Q_EMIT applyFinished();
+    statusLabel->setText( tr( "Explorer opened: enable Chaotic-AUR in its Settings tab, then press Rescan." ) );
+    statusLabel->show();
 }
 
 void
@@ -761,17 +614,4 @@ HardwarePage::copySummary()
     QApplication::clipboard()->setText( Hardware::summaryText( current.machine, current.state ) );
     copiedLabel->show();
     QTimer::singleShot( kCopiedLabelMs, copiedLabel, &QLabel::hide );
-}
-
-void
-HardwarePage::openExplorer()
-{
-    // Explorer has no command-line option for its Settings tab; the user opens it there.
-    const QString explorer = QStandardPaths::findExecutable( QStringLiteral( "explorer" ) );
-    if ( explorer.isEmpty() || !QProcess::startDetached( explorer, { } ) )
-    {
-        Q_EMIT toastRequested( tr( "Could not start Explorer" ) );
-        return;
-    }
-    Q_EMIT toastRequested( tr( "Opening Explorer: enable Chaotic-AUR in its Settings tab" ) );
 }

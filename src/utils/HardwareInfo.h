@@ -8,8 +8,8 @@
 #include <cstdint>
 
 // What the Hardware and Drivers page knows about the machine. Plain values with no Qt object
-// behind them: Hardware::detect() fills them from /proc and /sys, DriverPlan::recommend() turns
-// them into packages to install or remove, and tests build them by hand.
+// behind them: Hardware::detect() fills them from /proc and /sys, DriverPlan::describe() turns
+// them into driver status and packages the user may install, and tests build them by hand.
 namespace HardwareInfo
 {
 

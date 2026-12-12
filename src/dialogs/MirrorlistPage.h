@@ -43,8 +43,8 @@ public:
     // True while reflector runs (via pkexec archer-helper update-mirrorlist).
     [[nodiscard]] bool isUpdating() const;
 
-    // Asked before an update starts: true if another privileged operation (a system update, a
-    // driver change) runs, in which case Update only shows a toast.
+    // Asked before an update starts: true if another privileged operation (a system update) runs,
+    // in which case Update only shows a toast.
     void setOtherOperationRunning( std::function< bool() > check );
 
 Q_SIGNALS:

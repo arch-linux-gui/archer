@@ -4,60 +4,18 @@
 #include "utils/HardwareInfo.h"
 
 #include <QList>
-#include <QSet>
 #include <QString>
 #include <QStringList>
 
 #include <cstdint>
 
-// Turns what Hardware::detect() found into driver packages to install or remove. Pure: no
-// system access, so every rule is tested with hand-built Machines. Every package and service
-// name it emits is in helper/DriverPackages.h, the allowlist archer-helper enforces.
+// What the Hardware and Drivers page tells the user about drivers, from what Hardware::detect()
+// and readSystemState() found: for each GPU the driver in use and the driver packages installed,
+// and the packages the user may choose to install (Explorer installs them; archer never installs
+// or removes a package). Nothing is recommended or pre-selected, and nothing is ever removed.
+// Pure: no system access, so every rule is tested with hand-built Machines.
 namespace DriverPlan
 {
-
-enum class Category
-{
-    Microcode,
-    Graphics,
-    HybridGraphics,
-    VirtualMachine,
-};
-
-enum class Kind
-{
-    Install,
-    Remove,
-};
-
-struct Item
-{
-    QString id;  // stable key, e.g. "microcode-intel", "nvidia-580xx"; for the UI and tests
-    Category category = Category::Graphics;
-    Kind kind = Kind::Install;
-    QString title;  // short, translated
-    QString reason;  // plain-language explanation, translated
-    QString note;  // why the item can't be applied right now (installable == false); empty otherwise
-
-    // Install: every package of the item (install with --needed). Remove: the installed
-    // packages to remove, together in one transaction.
-    QStringList packages;
-    // Install only: installed packages that conflict with `packages` (another NVIDIA driver
-    // branch) and must be removed in the same operation, or pacman refuses the install.
-    QStringList replaces;
-    QStringList services;  // systemd units to enable after installing
-
-    bool recommended = false;  // pre-checked in the UI
-    bool needsChaoticAur = false;  // some packages come from chaotic-aur
-    bool installable = true;  // false while a needed repository (chaotic-aur) is disabled
-    bool needsReboot = false;  // takes effect after a restart
-    bool alreadySatisfied = false;  // nothing to do: shown as "Installed", with no action
-};
-
-struct Plan
-{
-    QList< Item > items;
-};
 
 // Which NVIDIA driver branch supports a GPU, from NVIDIA's own supported-GPU list
 // (NvidiaGenerations.inc).
@@ -76,33 +34,79 @@ enum class NvidiaBranch
 // intel-media-driver.
 [[nodiscard]] bool isPreBroadwellIntel( std::uint16_t deviceId );
 
-[[nodiscard]] Plan recommend( const HardwareInfo::Machine& machine, const HardwareInfo::SystemState& state );
+// The kernel driver's name with a plain description, e.g. "nouveau (open-source driver)";
+// "No driver loaded" when empty. Translated.
+[[nodiscard]] QString describeKernelDriver( const QString& kernelDriver );
 
-// What applying a set of items asks archer-helper to do, deduplicated, in item order. Items that
-// are alreadySatisfied or not installable contribute nothing.
-struct Changes
+enum class Category
 {
-    QStringList install;  // Install items' packages
-    QStringList remove;  // Remove items' packages, then Install items' `replaces`
-    QStringList enable;  // Install items' services
-
-    [[nodiscard]] bool isEmpty() const { return install.isEmpty() && remove.isEmpty(); }
+    Microcode,
+    Graphics,
+    HybridGraphics,
+    VirtualMachine,
 };
 
-[[nodiscard]] Changes changes( const QList< Item >& items );
+// A set of packages the user may choose to install.
+struct Option
+{
+    QString id;  // stable key, e.g. "microcode-intel", "nvidia-580xx", "vulkan-intel"; for the UI and tests
+    Category category = Category::Graphics;
+    // Index into Machine::gpus of the GPU the option is for (shown under it); -1 if none.
+    qsizetype gpuIndex = -1;
+    QString title;  // short, translated
+    QString description;  // one plain sentence of what it gives the user, translated
+    // Things to know before installing, translated: the Chaotic-AUR repository, a kernel without
+    // headers, a service to enable. Often empty.
+    QStringList notes;
+    QStringList packages;  // every package of the option, in install order
 
-// archer-helper's arguments for applying items: "install-drivers" followed by --remove, --install
-// and --enable options, one per name (see HelperProtocol.h). Empty if there is nothing to install
-// or remove.
-[[nodiscard]] QStringList helperArgs( const QList< Item >& items );
+    bool installed = false;  // every package is installed: shown as "Installed", not selectable
+    bool needsChaoticAur = false;  // some packages come from the Chaotic-AUR repository
+    // False while the option can't be installed: Chaotic-AUR is needed and disabled, or (nvidia-prime)
+    // the NVIDIA driver it goes with can't be installed. Always true when installed.
+    bool available = true;
+    bool needsRestart = false;  // takes effect after a restart
 
-// True if any item installs or removes processor microcode (the helper then regenerates
-// GRUB's configuration).
-[[nodiscard]] bool touchesMicrocode( const Changes& changes );
+    // The packages of `packages` that are not installed yet, in order.
+    QStringList missing;
+};
 
-// Every package recommend() may look at in SystemState::installedPackages: ask pacman about
-// these. The whole allowlist, so nothing the plan could install or remove is missed.
-[[nodiscard]] QSet< QString > candidatePackages();
+// What is known about one GPU's driver.
+struct GpuStatus
+{
+    QString driverInUse;  // describeKernelDriver() of the bound driver
+    // The driver packages for this GPU that are installed (NVIDIA's packages, mesa), in a fixed order.
+    QStringList installedPackages;
+    // Plain-language sentences, translated: what is installed, installed but not in use, unsupported.
+    QStringList notes;
+    NvidiaBranch nvidiaBranch = NvidiaBranch::Unknown;  // NVIDIA GPUs only
+};
+
+struct Plan
+{
+    // Processor microcode: shown above the microcode option (if any), e.g. "Unknown processor
+    // vendor" or that virtual machines don't load microcode. Empty when there is nothing to say.
+    QString microcodeNote;
+    QList< GpuStatus > gpus;  // one per Machine::gpus entry, same order
+    // About graphics, but no single GPU (NVIDIA packages without an NVIDIA card).
+    QStringList graphicsNotes;
+    QList< Option > options;
+};
+
+[[nodiscard]] Plan describe( const HardwareInfo::Machine& machine, const HardwareInfo::SystemState& state );
+
+// The packages to install for the chosen options: each option's missing packages, deduplicated,
+// in option order. Installed and unavailable options contribute nothing.
+[[nodiscard]] QStringList packagesToInstall( const QList< Option >& chosen );
+
+// Explorer's arguments for installing packages: "--install" followed by the package names,
+// deduplicated, in order. Empty when there is nothing to install. `explorer --install <pkg>...`
+// opens Explorer's own install confirmation, which resolves conflicts (another NVIDIA driver
+// branch) and pending updates.
+[[nodiscard]] QStringList explorerInstallArguments( const QStringList& packages );
+
+// Explorer's arguments for opening its Settings tab, where Chaotic-AUR is enabled.
+[[nodiscard]] QStringList explorerSettingsArguments();
 
 }  // namespace DriverPlan
 

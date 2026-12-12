@@ -191,16 +191,12 @@ WelcomeWindow::setupUI()
     connect( mirrorlistPage, &MirrorlistPage::backRequested, this, &WelcomeWindow::goHome );
     connect( mirrorlistPage, &MirrorlistPage::toastRequested, this, &WelcomeWindow::showToast );
     connect( mirrorlistPage, &MirrorlistPage::updateFinished, this, &WelcomeWindow::quitIfPendingAndIdle );
-    mirrorlistPage->setOtherOperationRunning( [ this ]()
-                                              { return updatesRunner->isRunning() || hardwarePage->isApplying(); } );
+    mirrorlistPage->setOtherOperationRunning( [ this ]() { return updatesRunner->isRunning(); } );
     pages->addWidget( mirrorlistPage );
 
     hardwarePage = new HardwarePage( isDarkTheme, this );
-    hardwarePage->setOtherOperationRunning( [ this ]()
-                                            { return updatesRunner->isRunning() || mirrorlistPage->isUpdating(); } );
     connect( hardwarePage, &HardwarePage::backRequested, this, &WelcomeWindow::goHome );
     connect( hardwarePage, &HardwarePage::toastRequested, this, &WelcomeWindow::showToast );
-    connect( hardwarePage, &HardwarePage::applyFinished, this, &WelcomeWindow::quitIfPendingAndIdle );
     pages->addWidget( hardwarePage );
 
     themePage = new ThemePage( desktopEnv, isDarkTheme, this );
@@ -794,7 +790,7 @@ WelcomeWindow::quitIfPendingAndIdle()
 bool
 WelcomeWindow::isPrivilegedOperationRunning() const
 {
-    return updatesRunner->isRunning() || mirrorlistPage->isUpdating() || hardwarePage->isApplying();
+    return updatesRunner->isRunning() || mirrorlistPage->isUpdating();
 }
 
 void

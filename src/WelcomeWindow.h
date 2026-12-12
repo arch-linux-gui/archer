@@ -103,8 +103,8 @@ private:
     void onUpdatesFinished( const ProcessRunner::Result& result );
     void quitIfPendingAndIdle();
 
-    // True while any privileged operation runs: a system update, a mirrorlist update or a driver
-    // change. Only one may run at a time.
+    // True while any privileged operation runs: a system update or a mirrorlist update. Only one
+    // may run at a time.
     [[nodiscard]] bool isPrivilegedOperationRunning() const;
 
     // Starts an Updates::Runner operation (the system upgrade) with the shared
