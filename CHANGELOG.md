@@ -7,8 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+
+- The in-repo `PKGBUILD` and `release.yml`'s `package` job. ALG builds archer from
+  `alg-pkgbuild/apps/archer/PKGBUILD` (via `build-packages.sh`, into `[alg-repo]`), and nothing
+  used the package the job attached to GitHub Releases; keeping a second PKGBUILD in step only
+  let the two drift. Releases still ship the binary tarball.
+
+### Fixed
+
+- KDE: the Qogir Light/Dark presets now change the icon theme in the running session. Archer wrote
+  `kdeglobals [Icons] Theme` with `kwriteconfig6` and then ran `plasma-changeicons`, which does
+  nothing (not even tell running apps) when kdeglobals already names the theme. So the panel,
+  menus and toolbars kept Breeze until the next login; only the Breeze presets worked, because
+  their global theme sends its own icon notice. `plasma-changeicons` now writes the setting
+  itself; `kwriteconfig6 --notify` is the fallback when it is missing or fails. Every
+  `kwriteconfig6` call passes `--notify`, so running apps see the change as they do when
+  System Settings makes it.
+
 ### Added
 
+- Theme page previews for the GNOME and Xfce presets (`assets/previews/{gnome,xfce}-*.png`):
+  screenshots of each preset applied, so the cards show the real theme instead of a drawn swatch.
 - `archer-helper` (`src/helper`, plain C++20, installed to `$LIBEXECDIR/archer-helper`,
   `/usr/lib/archer/` in the package) and its polkit action `org.arkalinuxgui.archer.run-helper`.
   pkexec now runs only the helper, which accepts the verbs `system-update`, `refresh-update` and

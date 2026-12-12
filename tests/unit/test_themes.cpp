@@ -307,19 +307,19 @@ TEST_CASE( "KDE Breeze Dark applies Plasma's own defaults, global theme first", 
     CHECK( result.ok() );
 
     const auto& c = fake.config;
-    CHECK( readLog( fake.log )
-           == QStringList {
-               "plasma-apply-lookandfeel --apply org.kde.breezedark.desktop",
-               "plasma-apply-colorscheme BreezeDark",
-               "kwriteconfig6 --file " + c + "/kdeglobals --group KDE --key widgetStyle Breeze",
-               "plasma-apply-desktoptheme default",
-               "kwriteconfig6 --file " + c + "/kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze",
-               "kwriteconfig6 --file " + c + "/kwinrc --group org.kde.kdecoration2 --key theme Breeze",
-               "qdbus6 org.kde.KWin /KWin reconfigure",
-               "kwriteconfig6 --file " + c + "/kdeglobals --group Icons --key Theme breeze-dark",
-               "plasma-changeicons breeze-dark",
-               "plasma-apply-cursortheme breeze_cursors",
-           } );
+    CHECK(
+        readLog( fake.log )
+        == QStringList {
+            "plasma-apply-lookandfeel --apply org.kde.breezedark.desktop",
+            "plasma-apply-colorscheme BreezeDark",
+            "kwriteconfig6 --file " + c + "/kdeglobals --group KDE --key widgetStyle --notify Breeze",
+            "plasma-apply-desktoptheme default",
+            "kwriteconfig6 --file " + c + "/kwinrc --group org.kde.kdecoration2 --key library --notify org.kde.breeze",
+            "kwriteconfig6 --file " + c + "/kwinrc --group org.kde.kdecoration2 --key theme --notify Breeze",
+            "qdbus6 org.kde.KWin /KWin reconfigure",
+            "plasma-changeicons breeze-dark",
+            "plasma-apply-cursortheme breeze_cursors",
+        } );
 }
 
 TEST_CASE( "KDE Breeze Light uses the light scheme, icons and the same cursors", "[themes][kde]" )
@@ -331,7 +331,7 @@ TEST_CASE( "KDE Breeze Light uses the light scheme, icons and the same cursors",
     CHECK( log.contains( "plasma-apply-lookandfeel --apply org.kde.breeze.desktop" ) );
     CHECK( log.contains( "plasma-apply-colorscheme BreezeLight" ) );
     CHECK( log.contains( "plasma-apply-desktoptheme default" ) );
-    CHECK( log.contains( "kwriteconfig6 --file " + fake.config + "/kdeglobals --group Icons --key Theme breeze" ) );
+    CHECK( log.contains( "plasma-changeicons breeze" ) );
     CHECK( log.contains( "plasma-apply-cursortheme breeze_cursors" ) );
 }
 
@@ -359,27 +359,58 @@ TEST_CASE( "KDE ALG presets set every part explicitly without a global theme", "
     CHECK( fake.theme().applyPreset( "alg-dark" ).ok() );
 
     const auto& c = fake.config;
-    CHECK(
-        readLog( fake.log )
-        == QStringList {
-            "plasma-apply-colorscheme Qogirdark",
-            "kwriteconfig6 --file " + c + "/kdeglobals --group KDE --key widgetStyle Breeze",
-            "plasma-apply-desktoptheme Qogir-dark",
-            "kwriteconfig6 --file " + c + "/kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae.v2",
-            "kwriteconfig6 --file " + c
-                + "/kwinrc --group org.kde.kdecoration2 --key theme __aurorae__svg__Qogir-dark-circle",
-            "qdbus6 org.kde.KWin /KWin reconfigure",
-            "kwriteconfig6 --file " + c + "/kdeglobals --group Icons --key Theme Tela-circle-dark",
-            "plasma-changeicons Tela-circle-dark",
-            "plasma-apply-cursortheme mcmojave-cursors",
-        } );
+    CHECK( readLog( fake.log )
+           == QStringList {
+               "plasma-apply-colorscheme Qogirdark",
+               "kwriteconfig6 --file " + c + "/kdeglobals --group KDE --key widgetStyle --notify Breeze",
+               "plasma-apply-desktoptheme Qogir-dark",
+               "kwriteconfig6 --file " + c
+                   + "/kwinrc --group org.kde.kdecoration2 --key library --notify org.kde.kwin.aurorae.v2",
+               "kwriteconfig6 --file " + c
+                   + "/kwinrc --group org.kde.kdecoration2 --key theme --notify __aurorae__svg__Qogir-dark-circle",
+               "qdbus6 org.kde.KWin /KWin reconfigure",
+               "plasma-changeicons Tela-circle-dark",
+               "plasma-apply-cursortheme mcmojave-cursors",
+           } );
 
     CHECK( fake.theme().applyPreset( "alg-light" ).ok() );
     const auto log = readLog( fake.log );
     CHECK( log.contains( "plasma-apply-colorscheme Qogirlight" ) );
-    CHECK( log.contains( "kwriteconfig6 --file " + c
-                         + "/kwinrc --group org.kde.kdecoration2 --key theme __aurorae__svg__Qogir-light-circle" ) );
-    CHECK( log.contains( "kwriteconfig6 --file " + c + "/kdeglobals --group Icons --key Theme Tela-circle" ) );
+    CHECK( log.contains(
+        "kwriteconfig6 --file " + c
+        + "/kwinrc --group org.kde.kdecoration2 --key theme --notify __aurorae__svg__Qogir-light-circle" ) );
+    CHECK( log.contains( "plasma-changeicons Tela-circle" ) );
+}
+
+TEST_CASE( "KDE leaves the icon setting to plasma-changeicons so running apps reload", "[themes][kde]" )
+{
+    // plasma-changeicons does nothing, not even tell running apps, when kdeglobals already names
+    // the theme. Writing [Icons] Theme first meant the ALG presets' icons never changed live.
+    FakeKde fake;
+    for ( const QString id : { "default-light", "default-dark", "alg-light", "alg-dark" } )
+    {
+        CHECK( fake.theme().applyPreset( id ).ok() );
+    }
+    const auto log = readLog( fake.log );
+    CHECK( log.filter( "plasma-changeicons " ).size() == 4 );
+    CHECK( log.filter( "--group Icons" ).isEmpty() );
+}
+
+TEST_CASE( "KDE writes the icon theme itself when plasma-changeicons is unavailable", "[themes][kde]" )
+{
+    FakeKde fake( { "plasma-changeicons" } );
+    CHECK( fake.theme().applyPreset( "alg-light" ).ok() );
+    CHECK( readLog( fake.log )
+               .contains( "kwriteconfig6 --file " + fake.config
+                          + "/kdeglobals --group Icons --key Theme --notify Tela-circle" ) );
+
+    // Both ways fail: only the icons step is reported.
+    writeFakeProgram( fake.bin, "plasma-changeicons", fake.log, 1 );
+    writeFakeProgram( fake.bin, "kwriteconfig6", fake.log, 0, "case \"$*\" in *'--group Icons'*) exit 1;; esac" );
+    const auto result = fake.theme().applyPreset( "alg-dark" );
+    CHECK_FALSE( result.ok() );
+    CHECK( result.failures == 1 );
+    CHECK( result.failedStep == "icons" );
 }
 
 TEST_CASE( "KDE apply names the first failed step and still runs the rest", "[themes][kde]" )
@@ -405,9 +436,9 @@ TEST_CASE( "KDE apply reports a missing tool", "[themes][kde]" )
     CHECK( result.error.contains( "could not be started" ) );
 }
 
-TEST_CASE( "KDE apply doesn't fail when only the live refresh steps fail", "[themes][kde]" )
+TEST_CASE( "KDE apply doesn't fail when only the live refresh step fails", "[themes][kde]" )
 {
-    FakeKde fake( { "plasma-changeicons" } );
+    FakeKde fake;
     writeFakeProgram( fake.bin, "qdbus6", fake.log, 1 );
     CHECK( fake.theme().applyPreset( "default-dark" ).ok() );
 }

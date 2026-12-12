@@ -48,8 +48,7 @@ archer/
 │   └── previews/                 # Theme page screenshots (see below)
 ├── scripts/                      # VERSION bump pre-commit hook and its installer
 ├── styles.qss                    # Qt stylesheet template, compiled in as a Qt resource
-├── CMakeLists.txt
-└── PKGBUILD
+└── CMakeLists.txt
 ```
 
 ## Theme previews
@@ -60,6 +59,12 @@ for example `kde-alg-dark.png` or `gnome-default-light.png` (`<desktop>` is `kde
 in every PNG in `assets/previews/`, so adding one is just dropping the file there and re-running
 CMake. Use 16:10 screenshots around 480x300; cards show them at 200x125 (sharp on 2x screens).
 A preset without a file keeps the drawn light/dark swatch.
+
+Every preview is a screenshot of its preset applied in a VM, with the file manager open, cropped
+to 16:10 at full height and scaled to 480x300. KDE and GNOME show the whole desktop (GNOME's crop
+keeps the right edge, so the quick settings menu stays in); Xfce's crop keeps the left edge, with
+the desktop icons and the panel's launchers. To redo one, take a new screenshot of the same scene
+and crop it the same way.
 
 ## Technical Details
 
