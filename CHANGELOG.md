@@ -27,9 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Theme page previews for the GNOME and Xfce presets (`assets/previews/{gnome,xfce}-*.png`),
-  cropped from the artwork repo's older desktop screenshots as stand-ins until real ones are
-  taken. Some presets share an image; CONTRIBUTING lists which shot each one uses.
+- Theme page previews for the GNOME and Xfce presets (`assets/previews/{gnome,xfce}-*.png`):
+  screenshots of each preset applied, so the cards show the real theme instead of a drawn swatch.
 - `archer-helper` (`src/helper`, plain C++20, installed to `$LIBEXECDIR/archer-helper`,
   `/usr/lib/archer/` in the package) and its polkit action `org.arkalinuxgui.archer.run-helper`.
   pkexec now runs only the helper, which accepts the verbs `system-update`, `refresh-update` and
