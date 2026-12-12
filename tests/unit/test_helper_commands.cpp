@@ -26,16 +26,22 @@ TEST_CASE( "archer-helper accepts the pacman verbs and nothing after them", "[he
     const auto update = parseArguments( { "system-update" } );
     REQUIRE( update.ok );
     CHECK( update.request.verb == Verb::SystemUpdate );
-    CHECK( HelperCommands::pacmanArgv( Verb::SystemUpdate ) == Args { "/usr/bin/pacman", "--noconfirm", "-Syu" } );
 
     const auto refresh = parseArguments( { "refresh-update" } );
     REQUIRE( refresh.ok );
     CHECK( refresh.request.verb == Verb::RefreshUpdate );
-    CHECK( HelperCommands::pacmanArgv( Verb::RefreshUpdate ) == Args { "/usr/bin/pacman", "--noconfirm", "-Syyu" } );
 
     CHECK_FALSE( parseArguments( { "system-update", "--overwrite=*" } ).ok );
     CHECK_FALSE( parseArguments( { "system-update", "" } ).ok );
     CHECK_FALSE( parseArguments( { "refresh-update", "-Rdd", "glibc" } ).ok );
+}
+
+TEST_CASE( "archer-helper upgrades with -Syu, or -Syyu when it forces a refresh, never -Sy alone", "[helper][parse]" )
+{
+    using HelperCommands::DatabaseRefresh;
+    CHECK( HelperCommands::pacmanArgv( DatabaseRefresh::Normal ) == Args { "/usr/bin/pacman", "--noconfirm", "-Syu" } );
+    CHECK( HelperCommands::pacmanArgv( DatabaseRefresh::Forced )
+           == Args { "/usr/bin/pacman", "--noconfirm", "-Syyu" } );
 }
 
 TEST_CASE( "archer-helper rejects missing and unknown verbs", "[helper][parse]" )

@@ -2,11 +2,13 @@
 # and its parsing can be tested without root. ARCHER_HELPER_PATH (set in the top-level
 # CMakeLists.txt) is where it is installed; the polkit policy and the GUI both use that path.
 
-# Parsing and validation, shared with the unit tests.
+# Parsing, validation and the database refresh decision, shared with the unit tests.
 add_library(archer_helper_core STATIC
     HelperCommands.cpp
     HelperCommands.h
     HelperProtocol.h
+    RefreshDecision.cpp
+    RefreshDecision.h
 )
 target_include_directories(archer_helper_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

@@ -228,9 +228,9 @@ parseArguments( const std::vector< std::string >& args )
 }
 
 std::vector< std::string >
-pacmanArgv( Verb verb )
+pacmanArgv( DatabaseRefresh refresh )
 {
-    if ( verb == Verb::RefreshUpdate )
+    if ( refresh == DatabaseRefresh::Forced )
     {
         return { "/usr/bin/pacman", "--noconfirm", "-Syyu" };
     }
