@@ -81,3 +81,27 @@ target_link_libraries(archer_runner_tests PRIVATE
     archer_helper_core
 )
 add_test(NAME archer_runner_tests COMMAND archer_runner_tests)
+
+# HardwarePage with hand-built scans, offscreen: rows, checked items, the confirmation text.
+find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent)
+add_executable(archer_page_tests
+    qt/test_hardware_page.cpp
+    ${CMAKE_SOURCE_DIR}/src/dialogs/HardwarePage.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/Hardware.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/DriverPlan.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/ProcessRunner.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/Updates.cpp
+)
+target_compile_definitions(archer_page_tests PRIVATE ARCHER_HELPER_PATH="${ARCHER_HELPER_PATH}")
+target_include_directories(archer_page_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/dialogs)
+target_link_libraries(archer_page_tests PRIVATE
+    Qt6::Core
+    Qt6::Widgets
+    Qt6::Concurrent
+    Qt6::Test
+    spdlog::spdlog
+    fmt::fmt
+    archer_helper_core
+)
+add_test(NAME archer_page_tests COMMAND archer_page_tests)
+set_tests_properties(archer_page_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

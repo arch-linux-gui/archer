@@ -1,6 +1,7 @@
 #include "WelcomeWindow.h"
 #include "dialogs/AboutPage.h"
 #include "dialogs/AppPalette.h"
+#include "dialogs/HardwarePage.h"
 #include "dialogs/MirrorlistPage.h"
 #include "dialogs/ThemePage.h"
 #include "utils/Autostart.h"
@@ -190,7 +191,17 @@ WelcomeWindow::setupUI()
     connect( mirrorlistPage, &MirrorlistPage::backRequested, this, &WelcomeWindow::goHome );
     connect( mirrorlistPage, &MirrorlistPage::toastRequested, this, &WelcomeWindow::showToast );
     connect( mirrorlistPage, &MirrorlistPage::updateFinished, this, &WelcomeWindow::quitIfPendingAndIdle );
+    mirrorlistPage->setOtherOperationRunning( [ this ]()
+                                              { return updatesRunner->isRunning() || hardwarePage->isApplying(); } );
     pages->addWidget( mirrorlistPage );
+
+    hardwarePage = new HardwarePage( isDarkTheme, this );
+    hardwarePage->setOtherOperationRunning( [ this ]()
+                                            { return updatesRunner->isRunning() || mirrorlistPage->isUpdating(); } );
+    connect( hardwarePage, &HardwarePage::backRequested, this, &WelcomeWindow::goHome );
+    connect( hardwarePage, &HardwarePage::toastRequested, this, &WelcomeWindow::showToast );
+    connect( hardwarePage, &HardwarePage::applyFinished, this, &WelcomeWindow::quitIfPendingAndIdle );
+    pages->addWidget( hardwarePage );
 
     themePage = new ThemePage( desktopEnv, isDarkTheme, this );
     connect( themePage, &ThemePage::backRequested, this, &WelcomeWindow::goHome );
@@ -313,7 +324,11 @@ WelcomeWindow::addBasicUtilitiesSection( QVBoxLayout* layout )
     connect( resolutionBtn, &QPushButton::clicked, this, &WelcomeWindow::onScreenResolution );
     grid->addWidget( resolutionBtn, 0, 1 );
 
-    // Row 1. (1, 0) is free.
+    // Row 1
+    auto* hardwareBtn = createButtonWithIcon( tr( "Hardware and Drivers " ), "computer", false );
+    connect( hardwareBtn, &QPushButton::clicked, this, &WelcomeWindow::goHardware );
+    grid->addWidget( hardwareBtn, 1, 0 );
+
     updateSystemButton = createButtonWithIcon( "Update System ", "system-software-update", false );
     connect( updateSystemButton, &QPushButton::clicked, this, &WelcomeWindow::onUpdateSystem );
     grid->addWidget( updateSystemButton, 1, 1 );
@@ -487,6 +502,14 @@ WelcomeWindow::goMirrorlist()
 }
 
 void
+WelcomeWindow::goHardware()
+{
+    // Starts the first hardware scan, on a worker thread.
+    hardwarePage->showOverview();
+    showPage( hardwarePage );
+}
+
+void
 WelcomeWindow::goTheme()
 {
     showPage( themePage );
@@ -551,6 +574,10 @@ WelcomeWindow::applySystemTheme( bool dark )
     if ( aboutPage )
     {
         aboutPage->applyTheme( isDarkTheme );
+    }
+    if ( hardwarePage )
+    {
+        hardwarePage->applyTheme( isDarkTheme );
     }
 }
 
@@ -648,7 +675,7 @@ WelcomeWindow::onScreenResolution()
 void
 WelcomeWindow::startUpdatesOperation( const QString& label, const QStringList& pacmanArgs )
 {
-    if ( updatesRunner->isRunning() || mirrorlistPage->isUpdating() )
+    if ( isPrivilegedOperationRunning() )
     {
         showToast( tr( "An update is already running" ) );
         return;
@@ -713,7 +740,7 @@ WelcomeWindow::onUpdatesFinished( const ProcessRunner::Result& result )
 void
 WelcomeWindow::closeEvent( QCloseEvent* event )
 {
-    if ( !updatesRunner->isRunning() && !mirrorlistPage->isUpdating() )
+    if ( !isPrivilegedOperationRunning() )
     {
         QMainWindow::closeEvent( event );
         return;
@@ -758,10 +785,16 @@ WelcomeWindow::closeEvent( QCloseEvent* event )
 void
 WelcomeWindow::quitIfPendingAndIdle()
 {
-    if ( quitWhenIdle && !updatesRunner->isRunning() && !mirrorlistPage->isUpdating() )
+    if ( quitWhenIdle && !isPrivilegedOperationRunning() )
     {
         QApplication::quit();
     }
+}
+
+bool
+WelcomeWindow::isPrivilegedOperationRunning() const
+{
+    return updatesRunner->isRunning() || mirrorlistPage->isUpdating() || hardwarePage->isApplying();
 }
 
 void
