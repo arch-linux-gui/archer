@@ -18,6 +18,9 @@ target_sources(${PROJECT_NAME} PRIVATE
     HardwareInfo.h
     Hardware.cpp
     Hardware.h
+    DriverPlan.cpp
+    DriverPlan.h
+    NvidiaGenerations.inc
     ProcessRunner.cpp
     ProcessRunner.h
     Logging.cpp

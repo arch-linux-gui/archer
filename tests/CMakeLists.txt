@@ -24,6 +24,7 @@ add_executable(archer_tests
     unit/test_helper_commands.cpp
     unit/test_refresh_decision.cpp
     unit/test_hardware.cpp
+    unit/test_driver_plan.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Extras.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Themes.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/themes/kde.cpp
@@ -35,6 +36,7 @@ add_executable(archer_tests
     ${CMAKE_SOURCE_DIR}/src/dialogs/MirrorListParsing.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Autostart.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Hardware.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/DriverPlan.cpp
 )
 
 target_compile_definitions(archer_tests PRIVATE
