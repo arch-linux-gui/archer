@@ -84,6 +84,13 @@ struct VirtualizationResult
 // cpuinfo hypervisor flag. Bare metal (no known DMI vendor, no flag) is None.
 VirtualizationResult classifyVirtualization( const DmiInfo& dmi, bool hypervisorFlag, const QString& hypervisorType );
 
+// "nvidia-open-620.85.02-3" -> "nvidia-open": a pacman local db directory name without its
+// "-pkgver-pkgrel" suffix. Empty if the name has fewer than two '-'.
+QString packageNameFromDbEntry( const QString& entry );
+
+// The section names of pacman.conf that are not commented out, in file order, without "options".
+QStringList enabledRepositories( const QString& pacmanConfText );
+
 // ---- Readers ----
 
 // Display controllers (PCI class 0x03xxxx) under <sysRoot>/bus/pci/devices, boot GPU first, then
@@ -91,6 +98,10 @@ VirtualizationResult classifyVirtualization( const DmiInfo& dmi, bool hypervisor
 QList< HardwareInfo::Gpu > readGpus( const Roots& roots = { } );
 
 HardwareInfo::Machine detect( const Roots& roots = { } );
+
+// Every installed package name (the caller filters), installed kernel packages from
+// <modulesDir>/*/pkgbase (deduplicated, sorted) and whether [multilib] and [chaotic-aur] are on.
+HardwareInfo::SystemState readSystemState( const Roots& roots = { } );
 
 // ---- Helpers for the page ----
 

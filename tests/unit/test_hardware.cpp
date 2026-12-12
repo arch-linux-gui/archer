@@ -439,6 +439,113 @@ TEST_CASE( "classifyVirtualization maps DMI vendors to systemd-detect-virt names
     CHECK( classifyVirtualization( { }, true, "xen\n" ).name == "xen" );
 }
 
+// ---- System state ----
+
+TEST_CASE( "packageNameFromDbEntry strips pkgver and pkgrel", "[hardware][pacman]" )
+{
+    using Hardware::packageNameFromDbEntry;
+    CHECK( packageNameFromDbEntry( "nvidia-open-620.85.02-3" ) == "nvidia-open" );
+    CHECK( packageNameFromDbEntry( "lib32-nvidia-utils-620.85.02-1" ) == "lib32-nvidia-utils" );
+    CHECK( packageNameFromDbEntry( "amd-ucode-20251210-1" ) == "amd-ucode" );
+    CHECK( packageNameFromDbEntry( "linux-firmware-20251111.abcd-1" ) == "linux-firmware" );
+    CHECK( packageNameFromDbEntry( "xf86-video-intel-1:2.99.917+939+g4a64400e-1" ) == "xf86-video-intel" );
+    CHECK( packageNameFromDbEntry( "linux-6.18.1.arch1-1" ) == "linux" );
+    CHECK( packageNameFromDbEntry( "mesa-1:25.3.1-1.1" ) == "mesa" );
+    CHECK( packageNameFromDbEntry( "bash" ).isEmpty() );
+    CHECK( packageNameFromDbEntry( "bash-5.3" ).isEmpty() );
+    CHECK( packageNameFromDbEntry( "-1-1" ).isEmpty() );
+}
+
+TEST_CASE( "enabledRepositories ignores commented sections and options", "[hardware][pacman]" )
+{
+    const QString conf = R"(#
+# /etc/pacman.conf
+#
+[options]
+HoldPkg     = pacman glibc
+Architecture = auto
+#[core-testing]
+#Include = /etc/pacman.d/mirrorlist
+
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+  [extra]   # inline comment
+Include = /etc/pacman.d/mirrorlist
+
+# [multilib-testing]
+#Include = /etc/pacman.d/mirrorlist
+
+[multilib]
+#Include = /etc/pacman.d/mirrorlist
+
+#[chaotic-aur]
+#Include = /etc/pacman.d/chaotic-mirrorlist
+
+[alg-repo]
+SigLevel = Optional TrustAll
+Server = https://arch-linux-gui.github.io/$repo/$arch
+
+[]
+)";
+    CHECK( Hardware::enabledRepositories( conf ) == QStringList { "core", "extra", "multilib", "alg-repo" } );
+    CHECK( Hardware::enabledRepositories( { } ).isEmpty() );
+}
+
+TEST_CASE( "readSystemState reads packages, kernels and repositories", "[hardware][pacman]" )
+{
+    FakeMachine fake;
+    const auto local = fake.roots.pacmanDbPath + "/local/";
+    for ( const auto* entry : { "nvidia-open-620.85.02-3",
+                                "lib32-nvidia-utils-620.85.02-1",
+                                "amd-ucode-20251210-1",
+                                "linux-firmware-20251111.abcd-1",
+                                "xf86-video-intel-1:2.99.917+939+g4a64400e-1",
+                                "linux-6.18.1.arch1-1",
+                                "linux-lts-6.12.60-1" } )
+    {
+        writeFile( local + entry + "/desc", "%NAME%\n" );
+    }
+    writeFile( local + "ALPM_DB_VERSION", "9\n" );
+
+    const auto modules = fake.roots.modulesDir + "/";
+    writeFile( modules + "6.18.1-arch1-1/pkgbase", "linux\n" );
+    writeFile( modules + "6.12.60-1-lts/pkgbase", "linux-lts\n" );
+    writeFile( modules + "6.17.9-zen1-1-zen/pkgbase", "linux-zen\n" );
+    // A leftover directory from an old kernel (only DKMS modules remain): no pkgbase.
+    REQUIRE( QDir().mkpath( modules + "6.16.0-arch1-1/updates/dkms" ) );
+    // Two module trees from the same package (e.g. during an upgrade) count once.
+    writeFile( modules + "6.18.2-arch1-1/pkgbase", "linux" );
+
+    writeFile( fake.roots.pacmanConf, "[options]\n[core]\n[extra]\n#[multilib]\n[chaotic-aur]\n" );
+
+    const auto state = Hardware::readSystemState( fake.roots );
+    CHECK( state.installedPackages
+           == QSet< QString > { "nvidia-open",
+                                "lib32-nvidia-utils",
+                                "amd-ucode",
+                                "linux-firmware",
+                                "xf86-video-intel",
+                                "linux",
+                                "linux-lts" } );
+    CHECK( state.kernels == QStringList { "linux", "linux-lts", "linux-zen" } );
+    CHECK_FALSE( state.multilibEnabled );
+    CHECK( state.chaoticAurEnabled );
+}
+
+TEST_CASE( "readSystemState on an empty tree is empty", "[hardware][pacman]" )
+{
+    Hardware::Roots roots;
+    roots.pacmanDbPath = "/nonexistent/pacman";
+    roots.pacmanConf = "/nonexistent/pacman.conf";
+    roots.modulesDir = "/nonexistent/modules";
+    const auto state = Hardware::readSystemState( roots );
+    CHECK( state.installedPackages.isEmpty() );
+    CHECK( state.kernels.isEmpty() );
+    CHECK_FALSE( state.multilibEnabled );
+    CHECK_FALSE( state.chaoticAurEnabled );
+}
+
 // ---- Helpers ----
 
 TEST_CASE( "hasHybridGraphics needs NVIDIA plus Intel or AMD", "[hardware][helpers]" )

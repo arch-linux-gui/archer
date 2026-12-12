@@ -303,6 +303,48 @@ classifyVirtualization( const DmiInfo& dmi, bool hypervisorFlag, const QString& 
     return { };
 }
 
+QString
+packageNameFromDbEntry( const QString& entry )
+{
+    const auto relDash = entry.lastIndexOf( QLatin1Char( '-' ) );
+    if ( relDash <= 0 )
+    {
+        return { };
+    }
+    const auto verDash = entry.lastIndexOf( QLatin1Char( '-' ), relDash - 1 );
+    if ( verDash <= 0 )
+    {
+        return { };
+    }
+    return entry.left( verDash );
+}
+
+QStringList
+enabledRepositories( const QString& pacmanConfText )
+{
+    QStringList repositories;
+    const auto lines = pacmanConfText.split( QLatin1Char( '\n' ) );
+    for ( const auto& rawLine : lines )
+    {
+        const auto line = rawLine.trimmed();
+        if ( !line.startsWith( QLatin1Char( '[' ) ) )
+        {
+            continue;  // includes "#[multilib]"
+        }
+        const auto close = line.indexOf( QLatin1Char( ']' ) );
+        if ( close < 2 )
+        {
+            continue;
+        }
+        const auto name = line.mid( 1, close - 1 ).trimmed();
+        if ( !name.isEmpty() && name != QLatin1String( "options" ) && !repositories.contains( name ) )
+        {
+            repositories.append( name );
+        }
+    }
+    return repositories;
+}
+
 // ---- Readers ----
 
 QList< HardwareInfo::Gpu >
@@ -369,6 +411,42 @@ detect( const Roots& roots )
     machine.virtualization = virt.kind;
     machine.virtualizationName = virt.name;
     return machine;
+}
+
+HardwareInfo::SystemState
+readSystemState( const Roots& roots )
+{
+    HardwareInfo::SystemState state;
+
+    const QDir local( roots.pacmanDbPath + QStringLiteral( "/local" ) );
+    const auto entries = local.entryList( QDir::Dirs | QDir::NoDotAndDotDot );
+    state.installedPackages.reserve( entries.size() );
+    for ( const auto& entry : entries )
+    {
+        const auto name = packageNameFromDbEntry( entry );
+        if ( !name.isEmpty() )
+        {
+            state.installedPackages.insert( name );
+        }
+    }
+
+    const QDir modules( roots.modulesDir );
+    QSet< QString > kernels;
+    for ( const auto& release : modules.entryList( QDir::Dirs | QDir::NoDotAndDotDot ) )
+    {
+        const auto pkgbase = readTrimmed( modules.filePath( release ) + QStringLiteral( "/pkgbase" ) );
+        if ( !pkgbase.isEmpty() )
+        {
+            kernels.insert( pkgbase );
+        }
+    }
+    state.kernels = QStringList( kernels.begin(), kernels.end() );
+    state.kernels.sort();
+
+    const auto repositories = enabledRepositories( readTextFile( roots.pacmanConf ) );
+    state.multilibEnabled = repositories.contains( QStringLiteral( "multilib" ) );
+    state.chaoticAurEnabled = repositories.contains( QStringLiteral( "chaotic-aur" ) );
+    return state;
 }
 
 // ---- Helpers for the page ----
