@@ -199,6 +199,13 @@ TEST_CASE( "parseMemTotalKiB reads MemTotal", "[hardware][memory]" )
     CHECK( Hardware::parseMemTotalKiB( "MemTotal: lots kB\n" ) == 0 );
 }
 
+TEST_CASE( "formatMemory shows GiB with one decimal", "[hardware][memory]" )
+{
+    CHECK( Hardware::formatMemory( 32562148 ) == "31.1 GiB" );
+    CHECK( Hardware::formatMemory( 16ull * 1024 * 1024 ) == "16.0 GiB" );
+    CHECK( Hardware::formatMemory( 0 ) == "0.0 GiB" );
+}
+
 // ---- pci.ids ----
 
 TEST_CASE( "lookupPciName finds vendor and device names", "[hardware][pciids]" )
@@ -568,4 +575,53 @@ TEST_CASE( "hasHybridGraphics needs NVIDIA plus Intel or AMD", "[hardware][helpe
     CHECK_FALSE( Hardware::hasHybridGraphics( machineWith( { GpuVendor::Intel, GpuVendor::Amd } ) ) );
     CHECK_FALSE( Hardware::hasHybridGraphics( machineWith( { GpuVendor::Nvidia, GpuVendor::Other } ) ) );
     CHECK_FALSE( Hardware::hasHybridGraphics( machineWith( { } ) ) );
+}
+
+TEST_CASE( "summaryText lists the hardware and system state", "[hardware][helpers]" )
+{
+    HardwareInfo::Machine machine;
+    machine.cpu = { CpuVendor::Intel, "GenuineIntel", "12th Gen Intel(R) Core(TM) i7-1260P", 16 };
+    HardwareInfo::Gpu intel;
+    intel.vendor = GpuVendor::Intel;
+    intel.vendorId = 0x8086;
+    intel.deviceId = 0x46a6;
+    intel.pciSlot = "0000:00:02.0";
+    intel.name = "Intel Corporation Alder Lake-P GT2 [Iris Xe Graphics]";
+    intel.kernelDriver = "i915";
+    intel.bootVga = true;
+    HardwareInfo::Gpu nvidia;
+    nvidia.vendor = GpuVendor::Nvidia;
+    nvidia.vendorId = 0x10de;
+    nvidia.deviceId = 0x28e0;
+    nvidia.pciSlot = "0000:01:00.0";
+    nvidia.name = "NVIDIA Corporation AD107M [GeForce RTX 4060 Max-Q / Mobile]";
+    machine.gpus = { intel, nvidia };
+    machine.memoryKiB = 32562148;
+
+    HardwareInfo::SystemState state;
+    state.kernels = { "linux", "linux-lts" };
+    state.multilibEnabled = true;
+
+    // The test binary has no QCoreApplication, so there is no version line.
+    CHECK( Hardware::summaryText( machine, state )
+           == "CPU: 12th Gen Intel(R) Core(TM) i7-1260P (Intel GenuineIntel, 16 threads)\n"
+              "GPU 1: Intel Corporation Alder Lake-P GT2 [Iris Xe Graphics] [8086:46a6] at 0000:00:02.0, driver i915, "
+              "boot GPU\n"
+              "GPU 2: NVIDIA Corporation AD107M [GeForce RTX 4060 Max-Q / Mobile] [10de:28e0] at 0000:01:00.0, no "
+              "driver\n"
+              "Hybrid graphics: yes\n"
+              "Memory: 31.1 GiB\n"
+              "Virtualization: none\n"
+              "Kernels: linux, linux-lts\n"
+              "multilib: enabled\n"
+              "chaotic-aur: disabled\n" );
+
+    HardwareInfo::Machine vm;
+    vm.virtualization = Virtualization::Kvm;
+    vm.virtualizationName = "kvm";
+    const auto vmText = Hardware::summaryText( vm, { } );
+    CHECK( vmText.contains( "CPU: unknown model (unknown, 0 threads)\n" ) );
+    CHECK( vmText.contains( "GPU: none found\n" ) );
+    CHECK( vmText.contains( "Virtualization: kvm\n" ) );
+    CHECK( vmText.contains( "Kernels: none found\n" ) );
 }

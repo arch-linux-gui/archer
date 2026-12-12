@@ -108,8 +108,15 @@ HardwareInfo::SystemState readSystemState( const Roots& roots = { } );
 // An NVIDIA GPU plus an Intel or AMD one (Optimus / PRIME laptops).
 [[nodiscard]] bool hasHybridGraphics( const HardwareInfo::Machine& machine );
 
+// "15.5 GiB", one decimal.
+QString formatMemory( std::uint64_t kib );
+
 QString cpuVendorName( HardwareInfo::CpuVendor vendor );
 QString gpuVendorName( HardwareInfo::GpuVendor vendor );
+
+// Plain-text summary for "Copy for bug reports". Deliberately not translated: it is pasted into
+// bug reports that the developers read.
+QString summaryText( const HardwareInfo::Machine& machine, const HardwareInfo::SystemState& state );
 
 }  // namespace Hardware
 

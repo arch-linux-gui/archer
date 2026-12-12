@@ -464,6 +464,12 @@ hasHybridGraphics( const HardwareInfo::Machine& machine )
 }
 
 QString
+formatMemory( std::uint64_t kib )
+{
+    return QString::number( static_cast< double >( kib ) / ( 1024.0 * 1024.0 ), 'f', 1 ) + QStringLiteral( " GiB" );
+}
+
+QString
 cpuVendorName( CpuVendor vendor )
 {
     switch ( vendor )
@@ -493,6 +499,57 @@ gpuVendorName( GpuVendor vendor )
         break;
     }
     return QStringLiteral( "other" );
+}
+
+QString
+summaryText( const HardwareInfo::Machine& machine, const HardwareInfo::SystemState& state )
+{
+    QStringList lines;
+    const auto version = QCoreApplication::applicationVersion();
+    if ( !version.isEmpty() )
+    {
+        lines << QStringLiteral( "archer %1" ).arg( version );
+    }
+
+    const auto& cpu = machine.cpu;
+    lines << QStringLiteral( "CPU: %1 (%2%3, %4 threads)" )
+                 .arg( cpu.model.isEmpty() ? QStringLiteral( "unknown model" ) : cpu.model,
+                       cpuVendorName( cpu.vendor ),
+                       cpu.vendorId.isEmpty() ? QString() : QStringLiteral( " %1" ).arg( cpu.vendorId ),
+                       QString::number( cpu.threads ) );
+
+    if ( machine.gpus.isEmpty() )
+    {
+        lines << QStringLiteral( "GPU: none found" );
+    }
+    for ( qsizetype i = 0; i < machine.gpus.size(); ++i )
+    {
+        const auto& gpu = machine.gpus.at( i );
+        lines << QStringLiteral( "GPU %1: %2 [%3:%4] at %5, %6%7" )
+                     .arg( QString::number( i + 1 ),
+                           gpu.name,
+                           hex4( gpu.vendorId ),
+                           hex4( gpu.deviceId ),
+                           gpu.pciSlot,
+                           gpu.kernelDriver.isEmpty() ? QStringLiteral( "no driver" )
+                                                      : QStringLiteral( "driver %1" ).arg( gpu.kernelDriver ),
+                           gpu.bootVga ? QStringLiteral( ", boot GPU" ) : QString() );
+    }
+    if ( hasHybridGraphics( machine ) )
+    {
+        lines << QStringLiteral( "Hybrid graphics: yes" );
+    }
+
+    lines << QStringLiteral( "Memory: %1" ).arg( formatMemory( machine.memoryKiB ) );
+    lines << QStringLiteral( "Virtualization: %1" )
+                 .arg( machine.virtualizationName.isEmpty() ? QStringLiteral( "none" ) : machine.virtualizationName );
+    lines << QStringLiteral( "Kernels: %1" )
+                 .arg( state.kernels.isEmpty() ? QStringLiteral( "none found" ) : state.kernels.join( ", " ) );
+    const auto onOff
+        = []( bool enabled ) { return enabled ? QStringLiteral( "enabled" ) : QStringLiteral( "disabled" ); };
+    lines << QStringLiteral( "multilib: %1" ).arg( onOff( state.multilibEnabled ) );
+    lines << QStringLiteral( "chaotic-aur: %1" ).arg( onOff( state.chaoticAurEnabled ) );
+    return lines.join( QLatin1Char( '\n' ) ) + QLatin1Char( '\n' );
 }
 
 }  // namespace Hardware
