@@ -3,9 +3,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "DriverPackages.h"
+#include "HelperCommands.h"
 
 #include <functional>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -330,7 +332,7 @@ TEST_CASE( "DriverPlan: GTX 1080 needs the 580xx driver from chaotic-aur", "[dri
                                 "linux-headers" } );
         CHECK( nv.replaces == QStringList { "nvidia-open", "nvidia-utils", "nvidia-settings" } );
     }
-    SECTION( "chaotic-aur enabled: recommended, headers for every kernel, nvidia-prime kept" )
+    SECTION( "chaotic-aur enabled: recommended, headers for every kernel, nvidia-prime reinstalled" )
     {
         const auto plan = kScenarios[ 2 ].second();
         const auto nv = find( plan, "nvidia-580xx" ).value();
@@ -339,8 +341,12 @@ TEST_CASE( "DriverPlan: GTX 1080 needs the 580xx driver from chaotic-aur", "[dri
         CHECK( nv.note.isEmpty() );
         CHECK( nv.packages.contains( "linux-headers" ) );
         CHECK( nv.packages.contains( "linux-zen-headers" ) );
-        CHECK( nv.replaces == QStringList { "nvidia-open", "nvidia-utils", "lib32-nvidia-utils", "nvidia-settings" } );
-        CHECK_FALSE( nv.replaces.contains( "nvidia-prime" ) );
+        // nvidia-prime needs nvidia-utils, so pacman won't remove the old branch without it; it is
+        // removed along with it and installed again with the new branch.
+        CHECK(
+            nv.replaces
+            == QStringList { "nvidia-open", "nvidia-utils", "lib32-nvidia-utils", "nvidia-settings", "nvidia-prime" } );
+        CHECK( nv.packages.endsWith( "nvidia-prime" ) );
         // No second GPU: no hybrid item.
         CHECK_FALSE( find( plan, "nvidia-prime" ).has_value() );
     }
@@ -516,4 +522,123 @@ TEST_CASE( "DriverPlan: legacy driver with mixed kernels and a second GPU", "[dr
     CHECK( nv.reason.contains( "linux-custom" ) );
     // AMD + NVIDIA with an installable driver: hybrid.
     CHECK( find( plan, "nvidia-prime" ).has_value() );
+}
+
+namespace
+{
+
+Item
+installItem( QStringList packages, QStringList replaces = { }, QStringList services = { } )
+{
+    Item item;
+    item.kind = Kind::Install;
+    item.packages = std::move( packages );
+    item.replaces = std::move( replaces );
+    item.services = std::move( services );
+    return item;
+}
+
+Item
+removeItem( QStringList packages )
+{
+    Item item;
+    item.kind = Kind::Remove;
+    item.packages = std::move( packages );
+    return item;
+}
+
+}  // namespace
+
+TEST_CASE( "DriverPlan: helperArgs turns checked items into install-drivers options", "[driverplan][helperargs]" )
+{
+    const QList< Item > items {
+        installItem( { "nvidia-580xx-dkms", "nvidia-580xx-utils", "linux-headers" },
+                     { "nvidia-open", "nvidia-utils" } ),
+        removeItem( { "amd-ucode" } ),
+        installItem( { "intel-ucode" } ),
+        installItem( { "virtualbox-guest-utils" }, { }, { "vboxservice.service" } ),
+    };
+    CHECK( DriverPlan::helperArgs( items )
+           == QStringList { "install-drivers",
+                            "--remove",
+                            "nvidia-open",
+                            "--remove",
+                            "nvidia-utils",
+                            "--remove",
+                            "amd-ucode",
+                            "--install",
+                            "nvidia-580xx-dkms",
+                            "--install",
+                            "nvidia-580xx-utils",
+                            "--install",
+                            "linux-headers",
+                            "--install",
+                            "intel-ucode",
+                            "--install",
+                            "virtualbox-guest-utils",
+                            "--enable",
+                            "vboxservice.service" } );
+
+    const auto c = DriverPlan::changes( items );
+    CHECK( c.remove == QStringList { "nvidia-open", "nvidia-utils", "amd-ucode" } );
+    CHECK( c.enable == QStringList { "vboxservice.service" } );
+    CHECK( DriverPlan::touchesMicrocode( c ) );
+    CHECK_FALSE( DriverPlan::touchesMicrocode( DriverPlan::changes( { installItem( { "mesa" } ) } ) ) );
+}
+
+TEST_CASE( "DriverPlan: helperArgs deduplicates", "[driverplan][helperargs]" )
+{
+    const QList< Item > items {
+        installItem( { "mesa", "vulkan-radeon" } ),
+        installItem( { "mesa", "vulkan-intel" } ),
+        removeItem( { "xf86-video-intel" } ),
+        removeItem( { "xf86-video-intel" } ),
+    };
+    CHECK( DriverPlan::helperArgs( items )
+           == QStringList { "install-drivers",
+                            "--remove",
+                            "xf86-video-intel",
+                            "--install",
+                            "mesa",
+                            "--install",
+                            "vulkan-radeon",
+                            "--install",
+                            "vulkan-intel" } );
+}
+
+TEST_CASE( "DriverPlan: helperArgs skips satisfied and uninstallable items", "[driverplan][helperargs]" )
+{
+    auto satisfied = installItem( { "mesa" }, { }, { "vboxservice.service" } );
+    satisfied.alreadySatisfied = true;
+    auto blocked = installItem( { "nvidia-580xx-dkms" }, { "nvidia-open" } );
+    blocked.installable = false;
+    auto satisfiedRemoval = removeItem( { "amd-ucode" } );
+    satisfiedRemoval.alreadySatisfied = true;
+
+    CHECK( DriverPlan::helperArgs( { satisfied, blocked, satisfiedRemoval } ).isEmpty() );
+    CHECK( DriverPlan::helperArgs( { } ).isEmpty() );
+    CHECK( DriverPlan::helperArgs( { satisfied, installItem( { "amd-ucode" } ) } )
+           == QStringList { "install-drivers", "--install", "amd-ucode" } );
+}
+
+TEST_CASE( "DriverPlan: archer-helper accepts helperArgs for every scenario", "[driverplan][helperargs]" )
+{
+    for ( const auto& [ name, scenario ] : kScenarios )
+    {
+        INFO( name );
+        const auto plan = scenario();
+        const QStringList args = DriverPlan::helperArgs( plan.items );
+        if ( args.isEmpty() )
+        {
+            continue;
+        }
+        std::vector< std::string > helperArgs;
+        for ( const auto& a : args )
+        {
+            helperArgs.push_back( a.toStdString() );
+        }
+        const auto parsed = HelperCommands::parseArguments( helperArgs );
+        INFO( parsed.error );
+        CHECK( parsed.ok );
+    }
 }

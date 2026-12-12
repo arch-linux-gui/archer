@@ -78,6 +78,28 @@ enum class NvidiaBranch
 
 [[nodiscard]] Plan recommend( const HardwareInfo::Machine& machine, const HardwareInfo::SystemState& state );
 
+// What applying a set of items asks archer-helper to do, deduplicated, in item order. Items that
+// are alreadySatisfied or not installable contribute nothing.
+struct Changes
+{
+    QStringList install;  // Install items' packages
+    QStringList remove;  // Remove items' packages, then Install items' `replaces`
+    QStringList enable;  // Install items' services
+
+    [[nodiscard]] bool isEmpty() const { return install.isEmpty() && remove.isEmpty(); }
+};
+
+[[nodiscard]] Changes changes( const QList< Item >& items );
+
+// archer-helper's arguments for applying items: "install-drivers" followed by --remove, --install
+// and --enable options, one per name (see HelperProtocol.h). Empty if there is nothing to install
+// or remove.
+[[nodiscard]] QStringList helperArgs( const QList< Item >& items );
+
+// True if any item installs or removes processor microcode (the helper then regenerates
+// GRUB's configuration).
+[[nodiscard]] bool touchesMicrocode( const Changes& changes );
+
 // Every package recommend() may look at in SystemState::installedPackages: ask pacman about
 // these. The whole allowlist, so nothing the plan could install or remove is missed.
 [[nodiscard]] QSet< QString > candidatePackages();

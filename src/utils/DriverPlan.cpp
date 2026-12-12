@@ -1,6 +1,7 @@
 #include "DriverPlan.h"
 
 #include "DriverPackages.h"
+#include "HelperProtocol.h"
 
 #include <QCoreApplication>
 
@@ -410,6 +411,17 @@ private:
             item.reason += QLatin1Char( ' ' )
                 + tr( "This replaces the NVIDIA packages installed now (%1)." )
                       .arg( item.replaces.join( QStringLiteral( ", " ) ) );
+            // nvidia-prime depends on nvidia-utils, which every branch's utils package provides. The
+            // old branch is removed in a transaction of its own before the new one is installed
+            // (archer-helper install-drivers), and pacman refuses that removal while nvidia-prime
+            // still needs it. So nvidia-prime is removed with the old branch and installed again
+            // with the new one.
+            const QString prime = QStringLiteral( "nvidia-prime" );
+            if ( installed( prime ) )
+            {
+                item.replaces << prime;
+                item.packages << prime;
+            }
         }
 
         const auto& added = add( item );
@@ -604,6 +616,69 @@ Plan
 recommend( const HardwareInfo::Machine& machine, const HardwareInfo::SystemState& state )
 {
     return Builder( machine, state ).build();
+}
+
+Changes
+changes( const QList< Item >& items )
+{
+    Changes out;
+    const auto addAll = []( QStringList& list, const QStringList& names )
+    {
+        for ( const auto& name : names )
+        {
+            if ( !list.contains( name ) )
+            {
+                list << name;
+            }
+        }
+    };
+    for ( const auto& item : items )
+    {
+        if ( item.alreadySatisfied || !item.installable )
+        {
+            continue;
+        }
+        if ( item.kind == Kind::Remove )
+        {
+            addAll( out.remove, item.packages );
+            continue;
+        }
+        addAll( out.install, item.packages );
+        addAll( out.remove, item.replaces );
+        addAll( out.enable, item.services );
+    }
+    return out;
+}
+
+QStringList
+helperArgs( const QList< Item >& items )
+{
+    const Changes c = changes( items );
+    if ( c.isEmpty() )
+    {
+        return { };
+    }
+    QStringList args { QString::fromLatin1( HelperProtocol::kVerbInstallDrivers ) };
+    const auto addOption = [ &args ]( const char* option, const QStringList& names )
+    {
+        for ( const auto& name : names )
+        {
+            args << QString::fromLatin1( option ) << name;
+        }
+    };
+    addOption( HelperProtocol::kOptRemove, c.remove );
+    addOption( HelperProtocol::kOptInstall, c.install );
+    addOption( HelperProtocol::kOptEnable, c.enable );
+    return args;
+}
+
+bool
+touchesMicrocode( const Changes& changes )
+{
+    const auto isMicrocode
+        = []( const QString& p ) { return p == QLatin1String( "amd-ucode" ) || p == QLatin1String( "intel-ucode" ); };
+    return std::any_of( changes.install.begin(), changes.install.end(), isMicrocode )
+        || std::any_of( changes.remove.begin(), changes.remove.end(), isMicrocode );
 }
 
 QSet< QString >
