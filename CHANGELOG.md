@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The mirrorlist update could start while a system update ran (and the other way round only
+  showed a toast). Archer now runs one privileged operation at a time: the system update, the
+  mirrorlist page and the Hardware and Drivers page each check the others first, and closing the
+  window waits for any of them.
 - KDE: the Qogir Light/Dark presets now change the icon theme in the running session. Archer wrote
   `kdeglobals [Icons] Theme` with `kwriteconfig6` and then ran `plasma-changeicons`, which does
   nothing (not even tell running apps) when kdeglobals already names the theme. So the panel,
@@ -31,6 +35,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- "Hardware and Drivers" page (`HardwarePage`), in the home grid's free cell. It shows the
+  processor, each graphics card with the kernel driver in use ("No driver loaded" highlighted),
+  the memory and the hypervisor, read by `Hardware::detect()`/`readSystemState()` from `/proc`,
+  `/sys`, `pci.ids`, the pacman database and `pacman.conf` on a worker thread (no programs are
+  run). `DriverPlan::recommend()` turns that into rows to check: CPU microcode (and removing the
+  other vendor's), the NVIDIA driver branch the card needs (`nvidia-open`, or the 580xx/470xx
+  legacy driver from Chaotic-AUR, chosen from NVIDIA's supported-GPU list in
+  `NvidiaGenerations.inc`) including a switch away from a branch that dropped the card,
+  `nvidia-prime` on hybrid laptops, Mesa/Vulkan/VA-API, removing `xf86-video-intel`, and VM guest
+  tools. Rows that need a disabled Chaotic-AUR say so and offer to open Explorer. Apply confirms
+  the exact packages, units and commands, then runs `archer-helper install-drivers` and shows its
+  log; "Copy for bug reports" copies a plain-text hardware summary.
+- `archer-helper install-drivers [--install PKG]... [--remove PKG]... [--enable UNIT]...`, for
+  the packages and units in `src/helper/DriverPackages.h` only: `pacman -Rns` of the installed
+  removals, then `pacman -Syu --needed` (or `-Syyu`, decided as for `system-update`) of the
+  installs, then `grub-mkconfig` when microcode was removed or newly installed and
+  `/boot/grub/grub.cfg` exists (also after a failed install that followed a removal: `grub.cfg`
+  would otherwise name a deleted `/boot/*-ucode.img` and the computer would not start), then
+  `systemctl enable`. systemd-boot entries that still load a removed microcode image are
+  reported. The polkit action's description mentions drivers.
 - Theme page previews for the GNOME and Xfce presets (`assets/previews/{gnome,xfce}-*.png`):
   screenshots of each preset applied, so the cards show the real theme instead of a drawn swatch.
 - `archer-helper` (`src/helper`, plain C++20, installed to `$LIBEXECDIR/archer-helper`,
