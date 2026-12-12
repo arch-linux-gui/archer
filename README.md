@@ -87,18 +87,25 @@ otherwise. The chosen path is printed at debug level on startup.
 
 ## Root access
 
-Archer itself never runs as root. The system update, "Refresh & Update" and mirrorlist buttons
-run `pkexec /usr/lib/archer/archer-helper <verb>`, and the helper is the only program Archer asks
-polkit for. It accepts three verbs and nothing else:
+Archer itself never runs as root. The "Update System" and mirrorlist buttons run
+`pkexec /usr/lib/archer/archer-helper <verb>`, and the helper is the only program Archer asks
+polkit for. It accepts two verbs and nothing else:
 
 | Verb | Runs |
 |---|---|
-| `system-update` | `/usr/bin/pacman --noconfirm -Syu` |
-| `refresh-update` | `/usr/bin/pacman --noconfirm -Syyu` |
+| `system-update` | `/usr/bin/pacman --noconfirm -Syu`, or `-Syyu` (see below) |
 | `update-mirrorlist --country C... [--protocol P...] [--sort S] [--latest N] [--download-timeout N]` | `/usr/bin/reflector`, into a temporary file that replaces `/etc/pacman.d/mirrorlist` only if it lists at least one server (the old one is kept as `mirrorlist.bak`) |
 
+`system-update` forces a full database refresh (`-Syyu`) when `/etc/pacman.conf` or any
+`/etc/pacman.d/*mirrorlist` file (`mirrorlist`, `chaotic-mirrorlist`) changed after the oldest
+`*.db` in `/var/lib/pacman/sync` was written, or when there are no databases yet: after a mirror
+switch, a plain `-Sy` keeps the local databases until the new mirror has newer ones. A file's
+change time is the later of its mtime and ctime (pacman sets a database's mtime to the server's
+Last-Modified time). The helper decides this itself and prints its choice and the reason; Archer
+can't request it. If a file can't be read, it falls back to `-Syu`.
+
 Every value is checked against an allow-list, programs are run by absolute path with a minimal
-environment, and the pacman verbs refuse to start while `/var/lib/pacman/db.lck` exists. The
+environment, and `system-update` refuses to start while `/var/lib/pacman/db.lck` exists. The
 polkit action is `org.arkalinuxgui.archer.run-helper` (`auth_admin_keep` in the active session,
 `auth_admin` otherwise), installed to
 `/usr/share/polkit-1/actions/org.arkalinuxgui.archer.policy`; its `exec.path` is generated from

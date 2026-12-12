@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Removed
 
+- The "Refresh & Update" button and `archer-helper`'s `refresh-update` verb (with
+  `Updates::syncArgs()`): "Update System" now forces the refresh itself when it is needed (see
+  Changed). The helper and the GUI ship in one package, so the old verb isn't kept as an alias;
+  the helper rejects it like any unknown verb. The button's grid cell is left empty for now.
 - The in-repo `PKGBUILD` and `release.yml`'s `package` job. ALG builds archer from
   `alg-pkgbuild/apps/archer/PKGBUILD` (via `build-packages.sh`, into `[alg-repo]`), and nothing
   used the package the job attached to GitHub Releases; keeping a second PKGBUILD in step only
@@ -31,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   screenshots of each preset applied, so the cards show the real theme instead of a drawn swatch.
 - `archer-helper` (`src/helper`, plain C++20, installed to `$LIBEXECDIR/archer-helper`,
   `/usr/lib/archer/` in the package) and its polkit action `org.arkalinuxgui.archer.run-helper`.
-  pkexec now runs only the helper, which accepts the verbs `system-update`, `refresh-update` and
+  pkexec now runs only the helper, which accepts the verbs `system-update` and
   `update-mirrorlist` with allow-listed options, refuses to run unless started by pkexec as root,
   reports a locked pacman database, and replaces the mirrorlist atomically (keeping
   `mirrorlist.bak`) only when reflector produced servers. Previously any argv was run as root via
@@ -68,9 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
     window by that much and collapsing shrinks it back, unless the user has resized or maximized
     the window. Pages that aren't shown get an `Ignored` size policy so the stack (and the window)
     follows the current page instead of the tallest one.
-  - "Install & Setup" (renamed "Basic Utilities") gained two buttons: **Refresh & Update**
-    (`pacman -Syyu`: a forced database refresh plus a full upgrade, never a refresh-only `-Syy`,
-    which would invite partial upgrades) and **Set System Theme** (opens `ThemePage`). A new
+  - "Install & Setup" (renamed "Basic Utilities") gained a **Set System Theme** button (opens
+    `ThemePage`). A new
     "Project Information" **Website** button was also added (`arkalinuxgui.org`, previously only reachable from inside
     the About dialog).
   - The "Dark Theme:" checkbox is gone (superseded by the Theme page); "More Options" as a
@@ -248,6 +251,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- "Update System" decides on the root side whether to force a database refresh: `archer-helper`
+  runs `pacman -Syyu` instead of `-Syu` when `/etc/pacman.conf` or a `/etc/pacman.d/*mirrorlist`
+  file (`mirrorlist`, `chaotic-mirrorlist`) changed after the oldest database in
+  `/var/lib/pacman/sync`, or when there are no databases yet, and logs which one it chose and
+  why. After switching mirrors, a plain `-Sy` keeps the local databases until the new mirror
+  has newer ones. "Changed" is the later of mtime and ctime, because pacman sets a database's
+  mtime to the server's Last-Modified time and package-installed mirrorlists carry the
+  package's. If a file can't be read, the helper logs it and uses `-Syu`. The GUI can't ask for
+  a forced refresh.
 - System update and mirrorlist update run on `ProcessRunner` instead of `std::jthread` read
   loops: a last output line without a newline is no longer lost, "completed successfully" no
   longer appears when pkexec didn't run, and a second click on Update while reflector runs is

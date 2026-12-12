@@ -9,7 +9,7 @@
   <icon_name>system-software-update</icon_name>
 
   <!-- archer runs exactly one program as root: archer-helper, which accepts only the verbs
-       system-update, refresh-update and update-mirrorlist (with validated options). pkexec picks
+       system-update and update-mirrorlist (with validated options). pkexec picks
        this action because exec.path matches the helper's installed path. -->
   <action id="org.arkalinuxgui.archer.run-helper">
     <description>Update the system and its mirror list</description>
