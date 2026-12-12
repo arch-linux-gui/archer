@@ -28,21 +28,20 @@ archer/
 │   ├── WelcomeWindow.cpp/h       # Main window: home page plus a stack of in-window pages
 │   ├── dialogs/                  # The in-window pages and their shared chrome
 │   │   ├── AboutPage.cpp/h
-│   │   ├── HardwarePage.cpp/h    # Hardware and Drivers; detects on a worker, applies via the helper
+│   │   ├── HardwarePage.cpp/h    # Hardware and Drivers; detects on a worker, installs via Explorer
 │   │   ├── MirrorlistPage.cpp/h
 │   │   ├── MirrorListParsing.cpp/h   # Pure mirrorlist parsing (unit tested)
 │   │   ├── ThemePage.cpp/h       # Theme preset cards; reads/applies themes on a worker
 │   │   ├── AppPalette.h          # Light/dark color tokens
 │   │   └── PageChrome.h          # "< Back  Title" sub-header
 │   ├── helper/                   # archer-helper, the only program run as root (plain C++, no Qt)
-│   │   ├── main.cpp              # Runs pacman/reflector/grub-mkconfig/systemctl for a verb
+│   │   ├── main.cpp              # Runs pacman or reflector for a verb
 │   │   ├── HelperCommands.cpp/h  # Argument parsing and validation, argv building (unit tested)
 │   │   ├── HelperProtocol.h      # Verbs, options and exit codes shared with the GUI
-│   │   ├── RefreshDecision.cpp/h # -Syu or -Syyu
-│   │   └── DriverPackages.h      # Allowlist of driver packages and units for install-drivers
+│   │   └── RefreshDecision.cpp/h # -Syu or -Syyu
 │   └── utils/                    # Non-GUI logic, free functions and the theme managers
 │       ├── Autostart.cpp/h       # Per-user XDG autostart override
-│       ├── DriverPlan.cpp/h      # Driver recommendations and install-drivers arguments (pure)
+│       ├── DriverPlan.cpp/h      # Driver status and installable options, Explorer's arguments (pure)
 │       ├── Extras.cpp/h          # Desktop/live-ISO detection, Calamares, URLs
 │       ├── Hardware.cpp/h        # Reads CPU, GPUs, memory, hypervisor and pacman state from files
 │       ├── HardwareInfo.h        # The Machine and SystemState value types
@@ -94,8 +93,7 @@ python3 -I scripts/gen-nvidia-generations.py \
 ```
 
 Device IDs newer than every legacy entry are treated as current, so new cards work without a
-regeneration. Driver package names must also be in `src/helper/DriverPackages.h`, which
-archer-helper enforces.
+regeneration.
 
 ## Technical Details
 
