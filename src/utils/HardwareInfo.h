@@ -70,7 +70,7 @@ struct Machine
 // /usr/lib/modules) so DriverPlan can be tested without touching the system.
 struct SystemState
 {
-    QSet< QString > installedPackages;  // names, among the candidates DriverPlan asks about
+    QSet< QString > installedPackages;  // every installed package name (DriverPlan picks what it needs)
     QStringList kernels;  // kernel packages installed, e.g. "linux", "linux-lts"
     bool multilibEnabled = false;  // [multilib] enabled in /etc/pacman.conf
     bool chaoticAurEnabled = false;  // [chaotic-aur] enabled in /etc/pacman.conf
