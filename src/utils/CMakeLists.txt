@@ -16,6 +16,8 @@ target_sources(${PROJECT_NAME} PRIVATE
     Updates.cpp
     Updates.h
     HardwareInfo.h
+    Hardware.cpp
+    Hardware.h
     ProcessRunner.cpp
     ProcessRunner.h
     Logging.cpp

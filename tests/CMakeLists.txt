@@ -23,6 +23,7 @@ add_executable(archer_tests
     unit/test_autostart.cpp
     unit/test_helper_commands.cpp
     unit/test_refresh_decision.cpp
+    unit/test_hardware.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Extras.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Themes.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/themes/kde.cpp
@@ -33,6 +34,7 @@ add_executable(archer_tests
     ${CMAKE_SOURCE_DIR}/src/utils/ProcessRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/dialogs/MirrorListParsing.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/Autostart.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/Hardware.cpp
 )
 
 target_compile_definitions(archer_tests PRIVATE
