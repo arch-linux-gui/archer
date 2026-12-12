@@ -1,6 +1,5 @@
 #include "HelperCommands.h"
 
-#include "DriverPackages.h"
 #include "HelperProtocol.h"
 
 #include <algorithm>
@@ -124,77 +123,6 @@ parseMirrorlistOptions( const std::vector< std::string >& args )
     return result;
 }
 
-void
-appendUnique( std::vector< std::string >& list, const std::string& value )
-{
-    if ( std::find( list.begin(), list.end(), value ) == list.end() )
-    {
-        list.push_back( value );
-    }
-}
-
-bool
-contains( const std::vector< std::string >& list, const std::string& value )
-{
-    return std::find( list.begin(), list.end(), value ) != list.end();
-}
-
-bool
-isMicrocode( const std::string& package )
-{
-    return package == "amd-ucode" || package == "intel-ucode";
-}
-
-ParseResult
-parseDriverOptions( const std::vector< std::string >& args )
-{
-    using namespace HelperProtocol;
-
-    ParseResult result;
-    result.request.verb = Verb::InstallDrivers;
-    auto& drivers = result.request.drivers;
-
-    // args[ 0 ] is the verb.
-    for ( std::size_t i = 1; i < args.size(); i += 2 )
-    {
-        const std::string& option = args[ i ];
-        if ( option != kOptInstall && option != kOptRemove && option != kOptEnable )
-        {
-            return failure( "unknown option" );
-        }
-        if ( i + 1 >= args.size() )
-        {
-            return failure( "missing value for " + option );
-        }
-        const std::string& value = args[ i + 1 ];
-
-        if ( option == kOptEnable )
-        {
-            if ( !DriverPackages::isDriverService( value ) )
-            {
-                return failure( "--enable: not an allowed unit" );
-            }
-            appendUnique( drivers.enable, value );
-        }
-        else
-        {
-            if ( !DriverPackages::isDriverPackage( value ) )
-            {
-                return failure( option + ": not an allowed package" );
-            }
-            appendUnique( option == kOptInstall ? drivers.install : drivers.remove, value );
-        }
-    }
-
-    if ( drivers.install.empty() && drivers.remove.empty() )
-    {
-        return failure( "nothing to install or remove" );
-    }
-
-    result.ok = true;
-    return result;
-}
-
 }  // namespace
 
 bool
@@ -296,10 +224,6 @@ parseArguments( const std::vector< std::string >& args )
     {
         return parseMirrorlistOptions( args );
     }
-    if ( verb == kVerbInstallDrivers )
-    {
-        return parseDriverOptions( args );
-    }
     return failure( "unknown verb" );
 }
 
@@ -311,138 +235,6 @@ pacmanArgv( DatabaseRefresh refresh )
         return { "/usr/bin/pacman", "--noconfirm", "-Syyu" };
     }
     return { "/usr/bin/pacman", "--noconfirm", "-Syu" };
-}
-
-bool
-changesMicrocode( const DriverRequest& request, const DriverFacts& facts )
-{
-    const auto installed = [ & ]( const std::string& p ) { return facts.installedPackages.count( p ) > 0; };
-    for ( const auto& p : request.remove )
-    {
-        if ( isMicrocode( p ) && installed( p ) )
-        {
-            return true;
-        }
-    }
-    for ( const auto& p : request.install )
-    {
-        // Removed and reinstalled counts as a change too: the removal deleted the image.
-        if ( isMicrocode( p ) && ( !installed( p ) || contains( request.remove, p ) ) )
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-std::vector< DriverStep >
-driverSteps( const DriverRequest& request, const DriverFacts& facts )
-{
-    std::vector< DriverStep > steps;
-
-    std::vector< std::string > removals;
-    for ( const auto& p : request.remove )
-    {
-        if ( facts.installedPackages.count( p ) > 0 )
-        {
-            removals.push_back( p );
-        }
-    }
-    if ( !removals.empty() )
-    {
-        DriverStep step;
-        step.kind = DriverStepKind::Remove;
-        step.description = "Removing";
-        step.argv = { "/usr/bin/pacman", "-Rns", "--noconfirm", "--" };
-        for ( const auto& p : removals )
-        {
-            step.description += ' ' + p;
-            step.argv.push_back( p );
-        }
-        steps.push_back( std::move( step ) );
-    }
-
-    if ( !request.install.empty() )
-    {
-        const bool forced = facts.refresh == DatabaseRefresh::Forced;
-        DriverStep step;
-        step.kind = DriverStepKind::Install;
-        step.description = forced ? "Upgrading the system (forced database refresh) and installing"
-                                  : "Upgrading the system and installing";
-        step.argv = { "/usr/bin/pacman", forced ? "-Syyu" : "-Syu", "--needed", "--noconfirm", "--" };
-        for ( const auto& p : request.install )
-        {
-            step.description += ' ' + p;
-            step.argv.push_back( p );
-        }
-        steps.push_back( std::move( step ) );
-    }
-
-    if ( facts.grubConfigExists && changesMicrocode( request, facts ) )
-    {
-        steps.push_back( { DriverStepKind::BootloaderConfig,
-                           "Updating the GRUB configuration for the changed microcode",
-                           { "/usr/bin/grub-mkconfig", "-o", "/boot/grub/grub.cfg" } } );
-    }
-
-    if ( !request.enable.empty() )
-    {
-        DriverStep step;
-        step.kind = DriverStepKind::EnableUnits;
-        step.description = "Enabling";
-        step.argv = { "/usr/bin/systemctl", "enable", "--" };
-        for ( const auto& unit : request.enable )
-        {
-            step.description += ' ' + unit;
-            step.argv.push_back( unit );
-        }
-        steps.push_back( std::move( step ) );
-    }
-
-    return steps;
-}
-
-std::string
-packageNameFromLocalDbEntry( const std::string& entry )
-{
-    const auto rel = entry.rfind( '-' );
-    if ( rel == std::string::npos || rel == 0 )
-    {
-        return { };
-    }
-    const auto ver = entry.rfind( '-', rel - 1 );
-    if ( ver == std::string::npos || ver == 0 )
-    {
-        return { };
-    }
-    return entry.substr( 0, ver );
-}
-
-bool
-loaderEntryLoadsImage( const std::string& entryText, const std::string& image )
-{
-    std::istringstream stream( entryText );
-    std::string line;
-    while ( std::getline( stream, line ) )
-    {
-        std::istringstream words( line );
-        std::string key;
-        if ( !( words >> key ) || key != "initrd" )
-        {
-            continue;
-        }
-        std::string path;
-        while ( words >> path )
-        {
-            const auto slash = path.find_last_of( "/\\" );
-            const std::string name = slash == std::string::npos ? path : path.substr( slash + 1 );
-            if ( name == image )
-            {
-                return true;
-            }
-        }
-    }
-    return false;
 }
 
 std::vector< std::string >

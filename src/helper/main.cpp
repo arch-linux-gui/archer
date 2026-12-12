@@ -1,28 +1,24 @@
 // archer-helper: the only program archer runs as root. pkexec starts it (polkit action
 // org.arkalinuxgui.archer.run-helper, see data/org.arkalinuxgui.archer.policy.in); it accepts a
-// fixed verb plus validated options (HelperCommands.h) and runs pacman, reflector, grub-mkconfig
-// or systemctl by absolute path, with a minimal environment and argv it built itself.
+// fixed verb plus validated options (HelperCommands.h) and runs pacman or reflector by absolute
+// path, with a minimal environment and argv it built itself.
 
 #include "HelperCommands.h"
 #include "HelperProtocol.h"
 #include "RefreshDecision.h"
 
-#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
-#include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <set>
 #include <string>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <system_error>
 #include <unistd.h>
 #include <vector>
 
@@ -35,11 +31,6 @@ constexpr const char* kPacmanSyncDir = "/var/lib/pacman/sync";
 constexpr const char* kMirrorlistDir = "/etc/pacman.d";
 constexpr const char* kMirrorlist = "/etc/pacman.d/mirrorlist";
 constexpr const char* kMirrorlistBackup = "/etc/pacman.d/mirrorlist.bak";
-constexpr const char* kPacmanLocalDb = "/var/lib/pacman/local";
-constexpr const char* kGrubConfig = "/boot/grub/grub.cfg";
-// Where systemd-boot's loader entries live, depending on where the ESP is mounted.
-constexpr const char* kLoaderEntryDirs[]
-    = { "/boot/loader/entries", "/efi/loader/entries", "/boot/efi/loader/entries" };
 
 void
 printError( const std::string& message )
@@ -262,8 +253,8 @@ chooseDatabaseRefresh()
     return decision.refresh;
 }
 
-[[nodiscard]] bool
-pacmanLocked()
+int
+runSystemUpdate( const std::vector< std::string >& env )
 {
     struct stat st { };
     if ( ::lstat( kPacmanLock, &st ) == 0 )
@@ -271,16 +262,6 @@ pacmanLocked()
         printError( std::string( "pacman is already running (" ) + kPacmanLock
                     + " exists). Wait for it to finish; if no pacman is running, remove the lock "
                       "file yourself." );
-        return true;
-    }
-    return false;
-}
-
-int
-runSystemUpdate( const std::vector< std::string >& env )
-{
-    if ( pacmanLocked() )
-    {
         return HelperProtocol::kExitPacmanLocked;
     }
 
@@ -348,155 +329,6 @@ runMirrorlistUpdate( const HelperCommands::MirrorlistOptions& options, const std
     return 0;
 }
 
-// Every installed package name, from the directories in pacman's local database.
-[[nodiscard]] bool
-readInstalledPackages( std::set< std::string >& out )
-{
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    for ( fs::directory_iterator it( kPacmanLocalDb, ec ), end; !ec && it != end; it.increment( ec ) )
-    {
-        if ( !it->is_directory( ec ) )
-        {
-            continue;
-        }
-        const std::string name = HelperCommands::packageNameFromLocalDbEntry( it->path().filename().string() );
-        if ( !name.empty() )
-        {
-            out.insert( name );
-        }
-    }
-    if ( ec )
-    {
-        printError( std::string( "could not read " ) + kPacmanLocalDb + ": " + ec.message() );
-        return false;
-    }
-    return true;
-}
-
-// systemd-boot (or another loader using its entry format) names the microcode image in its own
-// entries, which nothing regenerates. Warn about every entry that still loads a removed image.
-void
-warnAboutLoaderEntries( const std::vector< std::string >& removedMicrocode, bool grubConfigExists )
-{
-    namespace fs = std::filesystem;
-    for ( const auto& package : removedMicrocode )
-    {
-        const std::string image = package + ".img";
-        bool found = false;
-        for ( const char* dir : kLoaderEntryDirs )
-        {
-            std::error_code ec;
-            for ( fs::directory_iterator it( dir, ec ), end; !ec && it != end; it.increment( ec ) )
-            {
-                std::string text;
-                if ( it->path().extension() != ".conf" || !readFile( it->path().string(), text ) )
-                {
-                    continue;
-                }
-                if ( HelperCommands::loaderEntryLoadsImage( text, image ) )
-                {
-                    found = true;
-                    std::printf( "WARNING: %s still loads /%s, which was removed. Delete its \"initrd /%s\" line, "
-                                 "or the computer will not start with that entry.\n",
-                                 it->path().c_str(),
-                                 image.c_str(),
-                                 image.c_str() );
-                }
-            }
-        }
-        if ( !found && !grubConfigExists )
-        {
-            std::printf( "Note: %s was removed. If your boot loader's configuration names /boot/%s, remove that "
-                         "line.\n",
-                         package.c_str(),
-                         image.c_str() );
-        }
-    }
-}
-
-int
-runInstallDrivers( const HelperCommands::DriverRequest& request, const std::vector< std::string >& env )
-{
-    if ( pacmanLocked() )
-    {
-        return HelperProtocol::kExitPacmanLocked;
-    }
-
-    HelperCommands::DriverFacts facts;
-    if ( !readInstalledPackages( facts.installedPackages ) )
-    {
-        return HelperProtocol::kExitOsError;
-    }
-    struct stat st { };
-    facts.grubConfigExists = ::stat( kGrubConfig, &st ) == 0 && S_ISREG( st.st_mode );
-    if ( !request.install.empty() )
-    {
-        facts.refresh = chooseDatabaseRefresh();
-    }
-
-    std::vector< std::string > removedMicrocode;
-    for ( const auto& p : request.remove )
-    {
-        if ( ( p == "amd-ucode" || p == "intel-ucode" ) && facts.installedPackages.count( p ) > 0
-             && std::find( request.install.begin(), request.install.end(), p ) == request.install.end() )
-        {
-            removedMicrocode.push_back( p );
-        }
-    }
-
-    const auto steps = HelperCommands::driverSteps( request, facts );
-    if ( steps.empty() )
-    {
-        std::printf( "Nothing to do: the packages to remove are not installed.\n" );
-        return 0;
-    }
-
-    // As in system-update: pacman must not die of SIGPIPE if archer goes away mid-transaction.
-    std::signal( SIGPIPE, SIG_IGN );
-    bool removedSomething = false;
-    for ( std::size_t i = 0; i < steps.size(); ++i )
-    {
-        const auto& step = steps[ i ];
-        std::printf( "==> [%zu/%zu] %s\n", i + 1, steps.size(), step.description.c_str() );
-        const int code = runChild( step.argv, env );
-        if ( code != 0 )
-        {
-            printError( step.description + " failed (exit code " + std::to_string( code ) + "); stopped here." );
-            if ( step.kind == HelperCommands::DriverStepKind::BootloaderConfig )
-            {
-                printError( "Run \"grub-mkconfig -o /boot/grub/grub.cfg\" before restarting, or the computer may "
-                            "not start." );
-            }
-            if ( removedSomething )
-            {
-                printError( "The packages removed in the first step stay removed. Fix the problem above and apply "
-                            "the drivers again." );
-                // A removed microcode image must not stay in grub.cfg, whatever failed after the removal.
-                for ( std::size_t j = i + 1; j < steps.size(); ++j )
-                {
-                    if ( steps[ j ].kind == HelperCommands::DriverStepKind::BootloaderConfig )
-                    {
-                        std::printf( "==> %s\n", steps[ j ].description.c_str() );
-                        if ( runChild( steps[ j ].argv, env ) != 0 )
-                        {
-                            printError( "grub-mkconfig failed. Run \"grub-mkconfig -o /boot/grub/grub.cfg\" "
-                                        "before restarting, or the computer may not start." );
-                        }
-                    }
-                }
-                warnAboutLoaderEntries( removedMicrocode, facts.grubConfigExists );
-            }
-            return code;
-        }
-        removedSomething = removedSomething || step.kind == HelperCommands::DriverStepKind::Remove;
-    }
-
-    warnAboutLoaderEntries( removedMicrocode, facts.grubConfigExists );
-    std::printf( "==> Done.\n" );
-    return 0;
-}
-
 }  // namespace
 
 int
@@ -532,8 +364,6 @@ main( int argc, char* argv[] )
         return runSystemUpdate( env );
     case HelperCommands::Verb::UpdateMirrorlist:
         return runMirrorlistUpdate( parsed.request.mirrorlist, env );
-    case HelperCommands::Verb::InstallDrivers:
-        return runInstallDrivers( parsed.request.drivers, env );
     }
     return HelperProtocol::kExitUsage;
 }

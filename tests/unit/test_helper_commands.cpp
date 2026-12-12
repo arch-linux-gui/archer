@@ -51,6 +51,8 @@ TEST_CASE( "archer-helper rejects missing and unknown verbs", "[helper][parse]" 
     CHECK_FALSE( parseArguments( { "refresh-update" } ).ok );
     CHECK_FALSE( parseArguments( { "system-update", "--force-refresh" } ).ok );
     CHECK_FALSE( parseArguments( { "system-update", "-y" } ).ok );
+    // archer installs nothing itself: Explorer installs drivers.
+    CHECK_FALSE( parseArguments( { "install-drivers", "--install", "intel-ucode" } ).ok );
     CHECK_FALSE( parseArguments( { "/usr/bin/pacman", "-Syu" } ).ok );
 }
 

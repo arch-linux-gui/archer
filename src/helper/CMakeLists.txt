@@ -9,7 +9,6 @@ add_library(archer_helper_core STATIC
     HelperProtocol.h
     RefreshDecision.cpp
     RefreshDecision.h
-    DriverPackages.h
 )
 target_include_directories(archer_helper_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

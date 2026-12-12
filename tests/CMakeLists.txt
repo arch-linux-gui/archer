@@ -22,7 +22,6 @@ add_executable(archer_tests
     unit/test_mirrorlist_parsing.cpp
     unit/test_autostart.cpp
     unit/test_helper_commands.cpp
-    unit/test_install_drivers.cpp
     unit/test_refresh_decision.cpp
     unit/test_hardware.cpp
     unit/test_driver_plan.cpp
