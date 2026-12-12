@@ -12,6 +12,7 @@ namespace HelperProtocol
 // Verbs: the helper's first and only positional argument.
 inline constexpr const char* kVerbSystemUpdate = "system-update";
 inline constexpr const char* kVerbUpdateMirrorlist = "update-mirrorlist";
+inline constexpr const char* kVerbInstallDrivers = "install-drivers";
 
 // Options of update-mirrorlist. Each takes exactly one value, as the next argument (no
 // --opt=value form). --country and --protocol may repeat; the others may appear once.
@@ -20,6 +21,14 @@ inline constexpr const char* kOptProtocol = "--protocol";
 inline constexpr const char* kOptSort = "--sort";
 inline constexpr const char* kOptLatest = "--latest";
 inline constexpr const char* kOptDownloadTimeout = "--download-timeout";
+
+// Options of install-drivers. Each takes exactly one value, as the next argument, and may
+// repeat; every value must be in DriverPackages.h's allowlists. At least one --install or
+// --remove is required. A package may be both removed and installed (it is then reinstalled
+// after the removal, e.g. nvidia-prime around an NVIDIA driver branch switch).
+inline constexpr const char* kOptInstall = "--install";
+inline constexpr const char* kOptRemove = "--remove";
+inline constexpr const char* kOptEnable = "--enable";
 
 // Ranges accepted for the numeric options; MirrorlistPage's spin boxes use the same bounds.
 inline constexpr int kLatestMin = 1;
