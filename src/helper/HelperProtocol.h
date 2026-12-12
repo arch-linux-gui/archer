@@ -11,7 +11,6 @@ namespace HelperProtocol
 
 // Verbs: the helper's first and only positional argument.
 inline constexpr const char* kVerbSystemUpdate = "system-update";
-inline constexpr const char* kVerbRefreshUpdate = "refresh-update";
 inline constexpr const char* kVerbUpdateMirrorlist = "update-mirrorlist";
 
 // Options of update-mirrorlist. Each takes exactly one value, as the next argument (no

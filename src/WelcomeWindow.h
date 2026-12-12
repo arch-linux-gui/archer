@@ -16,6 +16,7 @@ class QPushButton;
 class QStackedWidget;
 class QVBoxLayout;
 class AboutPage;
+class HardwarePage;
 class MirrorlistPage;
 class ThemePage;
 
@@ -64,6 +65,7 @@ private:
     // Navigation between the single-window pages
     void goHome();
     void goMirrorlist();
+    void goHardware();
     void goTheme();
     void goAbout();
     // Makes `page` current and lets it alone decide the stack's size (the other pages get an
@@ -91,7 +93,6 @@ private:
     void onInstallAlg();
     void onScreenResolution();
     void onUpdateSystem();
-    void onSyncRepositories();
     void onLaunchAppStore();
     void onAutostartToggled( bool checked );
     void onWebsite();
@@ -102,7 +103,11 @@ private:
     void onUpdatesFinished( const ProcessRunner::Result& result );
     void quitIfPendingAndIdle();
 
-    // Starts an Updates::Runner operation (system upgrade, optionally after a forced refresh) with the shared
+    // True while any privileged operation runs: a system update or a mirrorlist update. Only one
+    // may run at a time.
+    [[nodiscard]] bool isPrivilegedOperationRunning() const;
+
+    // Starts an Updates::Runner operation (the system upgrade) with the shared
     // "already running" guard, activity log entry, toast, and log-panel auto-expand.
     void startUpdatesOperation( const QString& label, const QStringList& pacmanArgs );
 
@@ -117,12 +122,12 @@ private:
     // minimum means the user resized it.
     int autoFittedHeight = -1;
     MirrorlistPage* mirrorlistPage = nullptr;
+    HardwarePage* hardwarePage = nullptr;
     ThemePage* themePage = nullptr;
     AboutPage* aboutPage = nullptr;
 
     QPushButton* installButton = nullptr;
     QPushButton* updateSystemButton = nullptr;
-    QPushButton* syncRepositoriesButton = nullptr;
     QCheckBox* autostartSwitch = nullptr;
 
     QPushButton* logToggleButton = nullptr;

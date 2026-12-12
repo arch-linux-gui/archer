@@ -1,0 +1,38 @@
+#
+#	A few entries in the format of /usr/share/hwdata/pci.ids, for the Hardware tests.
+#
+#	Syntax:
+#	vendor  vendor_name
+#		device  device_name				<-- single tab
+#			subvendor subdevice  subsystem_name	<-- two tabs
+
+0001  SafeNet (wrong ID)
+1002  Advanced Micro Devices, Inc. [AMD/ATI]
+	1681  Rembrandt [Radeon 680M]
+	7480  Navi 33 [Radeon RX 7600/7600 XT/7600M XT/7600S/7700S / PRO W7600]
+		1458 2422  Radeon RX 7600 GAMING OC 8G
+10de  NVIDIA Corporation
+	1050  GF119M [GeForce GT 520M]
+	2684  AD102 [GeForce RTX 4090]
+		10de 2684  AD102 [GeForce RTX 4090 Founders Edition]
+	28e0  AD107M [GeForce RTX 4060 Max-Q / Mobile]
+# Comment inside a vendor block
+		1043 1c43  ASUS device (subsystem line before a device line)
+	28e1  AD107M [GeForce RTX 4050 Max-Q / Mobile]
+1af4  Red Hat, Inc.
+	1000  Virtio network device
+		01de fffb  Propolis Virtio network device
+	1050  Virtio 1.0 GPU
+8086  Intel Corporation
+	1050  82562EZ 10/100 Ethernet Controller
+	46a6  Alder Lake-P GT2 [Iris Xe Graphics]
+	a7a0  Raptor Lake-P [Iris Xe Graphics]
+80ee  InnoTek Systemberatung GmbH
+	beef  VirtualBox Graphics Adapter
+
+# List of known device classes, subclasses and programming interfaces
+
+C 03  Display controller
+	00  VGA compatible controller
+		00  VGA controller
+	02  3D controller

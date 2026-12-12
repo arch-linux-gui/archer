@@ -161,8 +161,8 @@ private Q_SLOTS:
         QSignalSpy lines( &runner, &Updates::Runner::lineOutput );
         QSignalSpy finished( &runner, &Updates::Runner::finished );
 
-        QVERIFY( runner.start( Updates::syncArgs() ) );
-        QVERIFY( !runner.start( Updates::updateArgs() ) );
+        QVERIFY( runner.start( Updates::updateArgs() ) );
+        QVERIFY( !runner.start( { "update-mirrorlist", "--country", "DE" } ) );
         QVERIFY( finished.wait( 10000 ) );
 
         QStringList got;
@@ -170,7 +170,7 @@ private Q_SLOTS:
         {
             got << args.at( 0 ).toString();
         }
-        QCOMPARE( got, QStringList( { "arg:/fake/archer-helper", "arg:refresh-update" } ) );
+        QCOMPARE( got, QStringList( { "arg:/fake/archer-helper", "arg:system-update" } ) );
         QCOMPARE( finished.at( 0 ).at( 0 ).value< ProcessRunner::Result >().outcome, ProcessRunner::Outcome::Success );
         QVERIFY( !runner.isRunning() );
     }

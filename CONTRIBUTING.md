@@ -28,14 +28,24 @@ archer/
 │   ├── WelcomeWindow.cpp/h       # Main window: home page plus a stack of in-window pages
 │   ├── dialogs/                  # The in-window pages and their shared chrome
 │   │   ├── AboutPage.cpp/h
+│   │   ├── HardwarePage.cpp/h    # Hardware and Drivers; detects on a worker, installs via Explorer
 │   │   ├── MirrorlistPage.cpp/h
 │   │   ├── MirrorListParsing.cpp/h   # Pure mirrorlist parsing (unit tested)
 │   │   ├── ThemePage.cpp/h       # Theme preset cards; reads/applies themes on a worker
 │   │   ├── AppPalette.h          # Light/dark color tokens
 │   │   └── PageChrome.h          # "< Back  Title" sub-header
+│   ├── helper/                   # archer-helper, the only program run as root (plain C++, no Qt)
+│   │   ├── main.cpp              # Runs pacman or reflector for a verb
+│   │   ├── HelperCommands.cpp/h  # Argument parsing and validation, argv building (unit tested)
+│   │   ├── HelperProtocol.h      # Verbs, options and exit codes shared with the GUI
+│   │   └── RefreshDecision.cpp/h # -Syu or -Syyu
 │   └── utils/                    # Non-GUI logic, free functions and the theme managers
 │       ├── Autostart.cpp/h       # Per-user XDG autostart override
+│       ├── DriverPlan.cpp/h      # Driver status and installable options, Explorer's arguments (pure)
 │       ├── Extras.cpp/h          # Desktop/live-ISO detection, Calamares, URLs
+│       ├── Hardware.cpp/h        # Reads CPU, GPUs, memory, hypervisor and pacman state from files
+│       ├── HardwareInfo.h        # The Machine and SystemState value types
+│       ├── NvidiaGenerations.inc # NVIDIA device ID -> driver branch (generated, see below)
 │       ├── Logging.cpp/h         # spdlog setup
 │       ├── Resolution.cpp/h      # Display settings launcher
 │       ├── Themes.cpp/h          # ThemeManager interface, presets, runCommand()
@@ -43,10 +53,12 @@ archer/
 │       └── Updates.cpp/h         # System updates
 ├── tests/
 │   ├── unit/                     # Catch2 tests (archer_tests)
-│   └── fixtures/                 # Config files the tests read (e.g. kde/*/kdeglobals)
+│   ├── qt/                       # Qt Test binaries: ProcessRunner, HardwarePage (offscreen)
+│   └── fixtures/                 # Files the tests read (kde/*/kdeglobals, hardware/pci.ids)
 ├── assets/                       # Icons, compiled in as Qt resources
 │   └── previews/                 # Theme page screenshots (see below)
-├── scripts/                      # VERSION bump pre-commit hook and its installer
+├── data/                         # polkit policy template for archer-helper
+├── scripts/                      # VERSION bump hook and installer, NVIDIA table generator
 ├── styles.qss                    # Qt stylesheet template, compiled in as a Qt resource
 └── CMakeLists.txt
 ```
@@ -66,13 +78,30 @@ keeps the right edge, so the quick settings menu stays in); Xfce's crop keeps th
 the desktop icons and the panel's launchers. To redo one, take a new screenshot of the same scene
 and crop it the same way.
 
+## NVIDIA driver table
+
+`src/utils/NvidiaGenerations.inc` maps NVIDIA PCI device IDs to the driver branch that supports
+them (current, 580xx, 470xx, or none). It is generated from the supported-GPU list that ships
+with the driver; don't edit it by hand. Regenerate it when a new NVIDIA driver moves cards to a
+legacy branch (or a new legacy branch appears; the script and `DriverPlan::NvidiaBranch` then need
+the new branch too), with the current `nvidia-utils` installed:
+
+```bash
+python3 -I scripts/gen-nvidia-generations.py \
+    /usr/share/doc/nvidia/html/supportedchips.html "$(pacman -Q nvidia-utils)" \
+    > src/utils/NvidiaGenerations.inc
+```
+
+Device IDs newer than every legacy entry are treated as current, so new cards work without a
+regeneration.
+
 ## Technical Details
 
 - **Language:** C++20
 - **GUI Framework:** Qt6 Widgets (Core, Gui, Widgets, Concurrent)
 - **Build System:** CMake 3.16+
 - **Resources:** stylesheet, icons and theme previews are compiled in with `qt_add_resources`
-- **Threading:** the GUI thread never blocks on external commands; theme reads and changes run
-  with `QtConcurrent::run` and report back through a `QFutureWatcher`
+- **Threading:** the GUI thread never blocks on external commands; theme reads and changes and
+  hardware detection run with `QtConcurrent::run` and report back through a `QFutureWatcher`
 - **Optimization:** Link Time Optimization (LTO) enabled for Release builds
 - **Desktop Environments:** Full support for KDE Plasma, GNOME, and Xfce theme switching

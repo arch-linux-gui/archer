@@ -15,6 +15,12 @@ target_sources(${PROJECT_NAME} PRIVATE
     Resolution.h
     Updates.cpp
     Updates.h
+    HardwareInfo.h
+    Hardware.cpp
+    Hardware.h
+    DriverPlan.cpp
+    DriverPlan.h
+    NvidiaGenerations.inc
     ProcessRunner.cpp
     ProcessRunner.h
     Logging.cpp

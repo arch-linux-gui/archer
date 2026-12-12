@@ -209,7 +209,7 @@ parseArguments( const std::vector< std::string >& args )
     }
 
     const std::string& verb = args.front();
-    if ( verb == kVerbSystemUpdate || verb == kVerbRefreshUpdate )
+    if ( verb == kVerbSystemUpdate )
     {
         if ( args.size() != 1 )
         {
@@ -217,7 +217,7 @@ parseArguments( const std::vector< std::string >& args )
         }
         ParseResult result;
         result.ok = true;
-        result.request.verb = ( verb == kVerbSystemUpdate ) ? Verb::SystemUpdate : Verb::RefreshUpdate;
+        result.request.verb = Verb::SystemUpdate;
         return result;
     }
     if ( verb == kVerbUpdateMirrorlist )
@@ -228,9 +228,9 @@ parseArguments( const std::vector< std::string >& args )
 }
 
 std::vector< std::string >
-pacmanArgv( Verb verb )
+pacmanArgv( DatabaseRefresh refresh )
 {
-    if ( verb == Verb::RefreshUpdate )
+    if ( refresh == DatabaseRefresh::Forced )
     {
         return { "/usr/bin/pacman", "--noconfirm", "-Syyu" };
     }

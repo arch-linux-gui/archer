@@ -5,6 +5,7 @@
 
 #include "HelperCommands.h"
 #include "HelperProtocol.h"
+#include "RefreshDecision.h"
 
 #include <cerrno>
 #include <csignal>
@@ -25,6 +26,8 @@ namespace
 {
 
 constexpr const char* kPacmanLock = "/var/lib/pacman/db.lck";
+constexpr const char* kPacmanConf = "/etc/pacman.conf";
+constexpr const char* kPacmanSyncDir = "/var/lib/pacman/sync";
 constexpr const char* kMirrorlistDir = "/etc/pacman.d";
 constexpr const char* kMirrorlist = "/etc/pacman.d/mirrorlist";
 constexpr const char* kMirrorlistBackup = "/etc/pacman.d/mirrorlist.bak";
@@ -118,6 +121,9 @@ private:
 [[noreturn]] void
 execOrDie( const std::vector< std::string >& argv, const std::vector< std::string >& env )
 {
+    // execve discards stdio buffers, and stdout is a pipe to archer (fully buffered).
+    std::fflush( stdout );
+    std::fflush( stderr );
     CStringArray cArgv( argv );
     CStringArray cEnv( env );
     ::execve( argv.front().c_str(), cArgv.data(), cEnv.data() );
@@ -224,8 +230,31 @@ syncDirectory( const char* path )
     }
 }
 
+// Forced if pacman.conf or a mirrorlist changed since the last sync (see RefreshDecision.h).
+// Logs the choice and its reason; a read error is logged and means a normal refresh.
+HelperCommands::DatabaseRefresh
+chooseDatabaseRefresh()
+{
+    const auto decision = HelperCommands::decideDatabaseRefresh( kPacmanConf, kMirrorlistDir, kPacmanSyncDir );
+    if ( decision.readError )
+    {
+        printError( decision.reason + "; not forcing a database refresh" );
+    }
+    if ( decision.refresh == HelperCommands::DatabaseRefresh::Forced )
+    {
+        std::printf( "Forcing a full database refresh (pacman -Syyu): %s\n", decision.reason.c_str() );
+    }
+    else
+    {
+        std::printf( "Refreshing the databases normally (pacman -Syu)%s%s\n",
+                     decision.readError ? "" : ": ",
+                     decision.readError ? "" : decision.reason.c_str() );
+    }
+    return decision.refresh;
+}
+
 int
-runPacman( HelperCommands::Verb verb, const std::vector< std::string >& env )
+runSystemUpdate( const std::vector< std::string >& env )
 {
     struct stat st { };
     if ( ::lstat( kPacmanLock, &st ) == 0 )
@@ -236,10 +265,12 @@ runPacman( HelperCommands::Verb verb, const std::vector< std::string >& env )
         return HelperProtocol::kExitPacmanLocked;
     }
 
+    const auto refresh = chooseDatabaseRefresh();
+
     // Keep pacman alive if archer goes away: with SIGPIPE ignored (inherited across exec), a
     // closed output pipe makes its writes fail instead of killing it mid-transaction.
     std::signal( SIGPIPE, SIG_IGN );
-    execOrDie( HelperCommands::pacmanArgv( verb ), env );
+    execOrDie( HelperCommands::pacmanArgv( refresh ), env );
 }
 
 // reflector's own --save truncates and rewrites the target in place, so a failed, interrupted or
@@ -330,8 +361,7 @@ main( int argc, char* argv[] )
     switch ( parsed.request.verb )
     {
     case HelperCommands::Verb::SystemUpdate:
-    case HelperCommands::Verb::RefreshUpdate:
-        return runPacman( parsed.request.verb, env );
+        return runSystemUpdate( env );
     case HelperCommands::Verb::UpdateMirrorlist:
         return runMirrorlistUpdate( parsed.request.mirrorlist, env );
     }

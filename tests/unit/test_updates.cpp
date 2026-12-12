@@ -28,17 +28,7 @@ TEST_CASE( "Updates::updateArgs asks archer-helper for a full system upgrade", "
     CHECK( Updates::updateArgs() == QStringList { "system-update" } );
     const auto parsed = HelperCommands::parseArguments( toStd( Updates::updateArgs() ) );
     REQUIRE( parsed.ok );
-    CHECK( HelperCommands::pacmanArgv( parsed.request.verb )
-           == std::vector< std::string > { "/usr/bin/pacman", "--noconfirm", "-Syu" } );
-}
-
-TEST_CASE( "Updates::syncArgs force-refreshes the databases and upgrades (never -Syy alone)", "[updates]" )
-{
-    CHECK( Updates::syncArgs() == QStringList { "refresh-update" } );
-    const auto parsed = HelperCommands::parseArguments( toStd( Updates::syncArgs() ) );
-    REQUIRE( parsed.ok );
-    CHECK( HelperCommands::pacmanArgv( parsed.request.verb )
-           == std::vector< std::string > { "/usr/bin/pacman", "--noconfirm", "-Syyu" } );
+    CHECK( parsed.request.verb == HelperCommands::Verb::SystemUpdate );
 }
 
 TEST_CASE( "Updates runs pkexec and the installed helper by absolute path", "[updates]" )

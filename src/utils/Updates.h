@@ -14,13 +14,13 @@ namespace Updates
 QString pkexecProgram();
 QString helperProgram();
 
-// Pure: archer-helper's arguments for a full system upgrade (verb system-update, i.e.
-// pacman -Syu) / the same upgrade after a forced database refresh (refresh-update, -Syyu).
-// There is deliberately no refresh-only (-Syy) variant: refreshing the databases without
-// upgrading leaves the system open to partial upgrades. DE-agnostic: pkexec talks to whichever
-// polkit agent the desktop environment provides.
+// Pure: archer-helper's arguments for a full system upgrade (verb system-update). The helper
+// runs pacman -Syu, or -Syyu if pacman.conf or a mirrorlist changed since the last database
+// sync; that is decided on the root side, the GUI can't ask for it. There is deliberately no
+// refresh-only (-Syy) variant: refreshing the databases without upgrading leaves the system
+// open to partial upgrades. DE-agnostic: pkexec talks to whichever polkit agent the desktop
+// environment provides.
 QStringList updateArgs();
-QStringList syncArgs();
 
 // Runs `pkexec archer-helper <args>` asynchronously (see ProcessRunner), one operation at a
 // time. Used for the system update buttons and by MirrorlistPage. pkexec is only ever asked to

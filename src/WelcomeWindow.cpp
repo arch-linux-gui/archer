@@ -1,6 +1,7 @@
 #include "WelcomeWindow.h"
 #include "dialogs/AboutPage.h"
 #include "dialogs/AppPalette.h"
+#include "dialogs/HardwarePage.h"
 #include "dialogs/MirrorlistPage.h"
 #include "dialogs/ThemePage.h"
 #include "utils/Autostart.h"
@@ -190,7 +191,13 @@ WelcomeWindow::setupUI()
     connect( mirrorlistPage, &MirrorlistPage::backRequested, this, &WelcomeWindow::goHome );
     connect( mirrorlistPage, &MirrorlistPage::toastRequested, this, &WelcomeWindow::showToast );
     connect( mirrorlistPage, &MirrorlistPage::updateFinished, this, &WelcomeWindow::quitIfPendingAndIdle );
+    mirrorlistPage->setOtherOperationRunning( [ this ]() { return updatesRunner->isRunning(); } );
     pages->addWidget( mirrorlistPage );
+
+    hardwarePage = new HardwarePage( isDarkTheme, this );
+    connect( hardwarePage, &HardwarePage::backRequested, this, &WelcomeWindow::goHome );
+    connect( hardwarePage, &HardwarePage::toastRequested, this, &WelcomeWindow::showToast );
+    pages->addWidget( hardwarePage );
 
     themePage = new ThemePage( desktopEnv, isDarkTheme, this );
     connect( themePage, &ThemePage::backRequested, this, &WelcomeWindow::goHome );
@@ -314,9 +321,9 @@ WelcomeWindow::addBasicUtilitiesSection( QVBoxLayout* layout )
     grid->addWidget( resolutionBtn, 0, 1 );
 
     // Row 1
-    syncRepositoriesButton = createButtonWithIcon( "Refresh && Update ", "package-x-generic", false );
-    connect( syncRepositoriesButton, &QPushButton::clicked, this, &WelcomeWindow::onSyncRepositories );
-    grid->addWidget( syncRepositoriesButton, 1, 0 );
+    auto* hardwareBtn = createButtonWithIcon( tr( "Hardware and Drivers " ), "computer", false );
+    connect( hardwareBtn, &QPushButton::clicked, this, &WelcomeWindow::goHardware );
+    grid->addWidget( hardwareBtn, 1, 0 );
 
     updateSystemButton = createButtonWithIcon( "Update System ", "system-software-update", false );
     connect( updateSystemButton, &QPushButton::clicked, this, &WelcomeWindow::onUpdateSystem );
@@ -491,6 +498,14 @@ WelcomeWindow::goMirrorlist()
 }
 
 void
+WelcomeWindow::goHardware()
+{
+    // Starts the first hardware scan, on a worker thread.
+    hardwarePage->showOverview();
+    showPage( hardwarePage );
+}
+
+void
 WelcomeWindow::goTheme()
 {
     showPage( themePage );
@@ -555,6 +570,10 @@ WelcomeWindow::applySystemTheme( bool dark )
     if ( aboutPage )
     {
         aboutPage->applyTheme( isDarkTheme );
+    }
+    if ( hardwarePage )
+    {
+        hardwarePage->applyTheme( isDarkTheme );
     }
 }
 
@@ -652,7 +671,7 @@ WelcomeWindow::onScreenResolution()
 void
 WelcomeWindow::startUpdatesOperation( const QString& label, const QStringList& pacmanArgs )
 {
-    if ( updatesRunner->isRunning() || mirrorlistPage->isUpdating() )
+    if ( isPrivilegedOperationRunning() )
     {
         showToast( tr( "An update is already running" ) );
         return;
@@ -667,10 +686,6 @@ WelcomeWindow::startUpdatesOperation( const QString& label, const QStringList& p
     if ( updateSystemButton )
     {
         updateSystemButton->setEnabled( false );
-    }
-    if ( syncRepositoriesButton )
-    {
-        syncRepositoriesButton->setEnabled( false );
     }
 
     // Surface live output as it streams in rather than making the user click to find it.
@@ -690,12 +705,6 @@ WelcomeWindow::onUpdateSystem()
 }
 
 void
-WelcomeWindow::onSyncRepositories()
-{
-    startUpdatesOperation( tr( "Forced refresh and update" ), Updates::syncArgs() );
-}
-
-void
 WelcomeWindow::onUpdatesLineOutput( const QString& line )
 {
     appendActivityLog( line );
@@ -707,10 +716,6 @@ WelcomeWindow::onUpdatesFinished( const ProcessRunner::Result& result )
     if ( updateSystemButton )
     {
         updateSystemButton->setEnabled( true );
-    }
-    if ( syncRepositoriesButton )
-    {
-        syncRepositoriesButton->setEnabled( true );
     }
 
     const QString summary = tr( "%1 %2." ).arg( currentUpdatesOperationLabel, ProcessRunner::describe( result ) );
@@ -731,7 +736,7 @@ WelcomeWindow::onUpdatesFinished( const ProcessRunner::Result& result )
 void
 WelcomeWindow::closeEvent( QCloseEvent* event )
 {
-    if ( !updatesRunner->isRunning() && !mirrorlistPage->isUpdating() )
+    if ( !isPrivilegedOperationRunning() )
     {
         QMainWindow::closeEvent( event );
         return;
@@ -776,10 +781,16 @@ WelcomeWindow::closeEvent( QCloseEvent* event )
 void
 WelcomeWindow::quitIfPendingAndIdle()
 {
-    if ( quitWhenIdle && !updatesRunner->isRunning() && !mirrorlistPage->isUpdating() )
+    if ( quitWhenIdle && !isPrivilegedOperationRunning() )
     {
         QApplication::quit();
     }
+}
+
+bool
+WelcomeWindow::isPrivilegedOperationRunning() const
+{
+    return updatesRunner->isRunning() || mirrorlistPage->isUpdating();
 }
 
 void

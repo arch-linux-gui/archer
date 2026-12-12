@@ -56,6 +56,12 @@ MirrorlistPage::isUpdating() const
 }
 
 void
+MirrorlistPage::setOtherOperationRunning( std::function< bool() > check )
+{
+    otherOperationRunning = std::move( check );
+}
+
+void
 MirrorlistPage::refreshUpdateButton()
 {
     updateButton->setEnabled( !isUpdating() && !selectedCountries.isEmpty() );
@@ -288,6 +294,11 @@ MirrorlistPage::onUpdateClicked()
     // The button is disabled while an update runs; this also covers a queued second click.
     if ( isUpdating() )
     {
+        return;
+    }
+    if ( otherOperationRunning && otherOperationRunning() )
+    {
+        Q_EMIT toastRequested( tr( "An update is already running" ) );
         return;
     }
 

@@ -15,8 +15,16 @@ namespace HelperCommands
 enum class Verb
 {
     SystemUpdate,
-    RefreshUpdate,
     UpdateMirrorlist,
+};
+
+// How system-update refreshes the package databases: -Syu, or -Syyu, which downloads every
+// database even if the mirror's copy is not newer. Chosen by decideDatabaseRefresh()
+// (RefreshDecision.h), never by the caller.
+enum class DatabaseRefresh
+{
+    Normal,
+    Forced,
 };
 
 struct MirrorlistOptions
@@ -58,8 +66,9 @@ struct ParseResult
 // [min, max]. Returns false for anything else.
 [[nodiscard]] bool parseBoundedInt( const std::string& value, int min, int max, int& out );
 
-// argv (absolute program path first) for the pacman verbs.
-[[nodiscard]] std::vector< std::string > pacmanArgv( Verb verb );
+// argv (absolute program path first) for a full system upgrade: pacman -Syu, or -Syyu when
+// refresh is Forced. Never a refresh without the upgrade.
+[[nodiscard]] std::vector< std::string > pacmanArgv( DatabaseRefresh refresh );
 
 // argv (absolute program path first) for reflector, writing to savePath.
 [[nodiscard]] std::vector< std::string > reflectorArgv( const MirrorlistOptions& options, const std::string& savePath );
